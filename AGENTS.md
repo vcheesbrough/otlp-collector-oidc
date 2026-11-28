@@ -22,7 +22,7 @@ Cross-repo rules change in `agent-shared`, not here.
 | **Trunk** | `main` |
 | **Kanban board** | `https://bored.desync.link/boards/otlp-collector-oidc` |
 | **Phase** | pre-MVP `0.N.P` — iteration 1 starts at `0.1.0` |
-| **CI** | **GitHub Actions**, not Woodpecker — baseline §4's GitHub-native path applies, but Actions reports **check runs**, not commit statuses: watch `gh pr checks <PR> --watch`, or read `gh api repos/vcheesbrough/otlp-collector-oidc/commits/$SHA/check-runs --jq '.check_runs[] \| [.name, .status, .conclusion]'`. Workflows: `ci.yml` (Lint, Test, Image, Badges on `main`), `release.yml` |
+| **CI** | **GitHub Actions**, not Woodpecker — baseline §4's GitHub-native path applies, but Actions reports **check runs**, not commit statuses: watch `gh pr checks <PR> --watch`, or read `gh api repos/vcheesbrough/otlp-collector-oidc/commits/$SHA/check-runs --jq '.check_runs[] \| [.name, .status, .conclusion]'`. Workflows: `ci.yml` (Lint, Test, Image, Badges on `main`), `release.yml`. The one Woodpecker workflow, `.woodpecker/code-vitals.yml`, only records `main` commits in code-vitals: it posts a Woodpecker commit status, but is not CI and gates nothing (ignore it when watching CI) |
 | **Image** | `ghcr.io/vcheesbrough/otlp-collector-oidc` (multi-arch, published by `release.yml` only after CI passes on the same commit: `main` → `:edge`, an iteration merge also → `:0.N.0` with its tag created automatically, a pushed `v*` tag → that version) |
 | **Language** | Go — a custom OpenTelemetry Collector distribution built with `ocb` |
 
