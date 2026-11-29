@@ -21,7 +21,6 @@ Cross-repo rules change in `agent-shared`, not here.
 | **Remote / `gh` repo** | `vcheesbrough/otlp-collector-oidc` (public) |
 | **Trunk** | `main` |
 | **Kanban board** | `https://bored.desync.link/boards/otlp-collector-oidc` |
-| **Phase** | pre-MVP `0.N.P` — iteration 1 starts at `0.1.0` |
 | **CI** | **GitHub Actions**, not Woodpecker — baseline §4's GitHub-native path applies, but Actions reports **check runs**, not commit statuses: watch `gh pr checks <PR> --watch`, or read `gh api repos/vcheesbrough/otlp-collector-oidc/commits/$SHA/check-runs --jq '.check_runs[] \| [.name, .status, .conclusion]'`. Workflows: `ci.yml` (Lint, Test, Image, Badges on `main`), `release.yml`. The one Woodpecker workflow, `.woodpecker/code-vitals.yml`, only records `main` commits in code-vitals: it posts a Woodpecker commit status, but is not CI and gates nothing (ignore it when watching CI) |
 | **Image** | `ghcr.io/vcheesbrough/otlp-collector-oidc` (multi-arch, published by `release.yml` only after CI passes on the same commit: `main` → `:edge`, an iteration merge also → `:0.N.0` with its tag created automatically, a pushed `v*` tag → that version) |
 | **Language** | Go — a custom OpenTelemetry Collector distribution built with `ocb` |
@@ -55,10 +54,9 @@ why. [`docs/reference-deployment.md`](docs/reference-deployment.md) is the
 maintainer's own deployment and is an example, never a requirement — **nothing in
 the product may depend on Traefik, authentik, sovereign-config or Grafana Alloy.**
 
-### Versioning
+### Versioning (overrides baseline §2: every iteration is released)
 
-Baseline §2 unchanged: the workspace version is the Go module's release tag
-(`v0.N.P`), one iteration = one semver minor, `1.0.0` is the MVP. The MVP bar is the
+The workspace version is the Go module's release tag (`v0.N.P`). The MVP bar is the
 `observability` skill's §1 applied to this product itself: it exports its own logs
 over OTLP and its own metrics on `:8888`, ships a dashboard for them, and is never
 in a health gate.
