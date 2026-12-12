@@ -225,7 +225,9 @@ Iteration 17 (`0.17.0`) logs each JWKS key the collector ignores (private,
 `use: enc`, or unparseable) once, by `kid` and reason (`docs/token-profile.md`).
 Iteration 18 (`0.18.0`) is release tooling: `make versions-check` proves every pin
 belongs to `go.mod`'s collector release from what each pin requires, and every tag
-lookup orders by semver precedence, a pre-release below its release.
+lookup orders by semver precedence, a pre-release below its release. Iteration 19
+(`0.19.0`) names the metrics chain's processor `delta_to_cumulative`, not its
+deprecated alias `deltatocumulative`, so startup logs no deprecation warning.
 
 History: iteration 1 (`0.1.0`) delivers the module, the single-port receiver, the shipped
 pipeline for traces and logs, the image, CI with its test report and badges, and the

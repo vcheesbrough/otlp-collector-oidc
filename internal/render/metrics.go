@@ -93,7 +93,7 @@ func metricProcessors(clientResource KeyValueList) []string {
 	if len(clientResource) > 0 {
 		chain = append(chain, "resource/metrics")
 	}
-	return append(chain, "deltatocumulative")
+	return append(chain, "delta_to_cumulative")
 }
 
 // ottlList is items as an OTTL list of string literals.

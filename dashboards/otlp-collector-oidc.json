@@ -660,7 +660,7 @@
       "id": 19,
       "type": "timeseries",
       "title": "Streams tracked",
-      "description": "Streams deltatocumulative holds, against MAX_METRIC_STREAMS. At the limit, a client is inventing series.",
+      "description": "Streams delta_to_cumulative holds, against MAX_METRIC_STREAMS. At the limit, a client is inventing series.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -719,7 +719,7 @@
       "id": 20,
       "type": "timeseries",
       "title": "Datapoints converted and refused",
-      "description": "Datapoints deltatocumulative processed, by error: 'limit' is a stream refused at MAX_METRIC_STREAMS.",
+      "description": "Datapoints delta_to_cumulative processed, by error: 'limit' is a stream refused at MAX_METRIC_STREAMS.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
