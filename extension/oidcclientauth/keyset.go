@@ -25,7 +25,15 @@ const minRefreshInterval = 10 * time.Second
 var (
 	errUnknownKey   = errors.New("no key in the JWKS has the token's kid")
 	errBadSignature = errors.New("signature does not verify")
+	errNoSigningKey = errors.New("JWKS has no public signing key")
 )
+
+// skipObserver is told, after every JWKS read that decodes, which keys the
+// read ignored. It is how the reasons reach the logger without the key set
+// holding one.
+type skipObserver interface {
+	observe(skipped []skippedKey)
+}
 
 // keySet is the provider's JWKS, cached. A token whose kid is not cached
 // triggers one refresh, which is how a rotated-in key is found: at most one
@@ -35,6 +43,7 @@ type keySet struct {
 	client *http.Client
 	url    string
 	now    func() time.Time
+	skips  skipObserver
 
 	mu         sync.RWMutex // guards keys, generation and missFetched
 	keys       []jose.JSONWebKey
@@ -48,8 +57,8 @@ type keySet struct {
 	refreshing sync.Mutex
 }
 
-func newKeySet(client *http.Client, jwksURL string, now func() time.Time) *keySet {
-	return &keySet{client: client, url: jwksURL, now: now}
+func newKeySet(client *http.Client, jwksURL string, now func() time.Time, skips skipObserver) *keySet {
+	return &keySet{client: client, url: jwksURL, now: now, skips: skips}
 }
 
 // VerifySignature returns the payload of jws if its signature verifies with
@@ -107,12 +116,21 @@ func (k *keySet) refreshFor(ctx context.Context, kid, alg string, generation uin
 	return key
 }
 
-// refresh fetches the JWKS and replaces the cache with it. A failed fetch
-// keeps the cache.
+// refresh fetches the JWKS and replaces the cache with it, telling k.skips
+// which keys it ignored. A failed fetch, or a JWKS with no usable key, keeps
+// the cache.
 func (k *keySet) refresh(ctx context.Context) error {
-	keys, err := k.fetch(ctx)
+	body, err := k.fetch(ctx)
 	if err != nil {
 		return err
+	}
+	keys, skipped, err := parseJWKS(body)
+	if err != nil {
+		return err
+	}
+	k.skips.observe(skipped)
+	if len(keys) == 0 {
+		return errNoSigningKey
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -128,7 +146,8 @@ func (k *keySet) size() int {
 	return len(k.keys)
 }
 
-func (k *keySet) fetch(ctx context.Context) ([]jose.JSONWebKey, error) {
+// fetch returns the JWKS document, bounded by maxJWKSBytes.
+func (k *keySet) fetch(ctx context.Context) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.url, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("building JWKS request: %w", err)
@@ -148,34 +167,51 @@ func (k *keySet) fetch(ctx context.Context) ([]jose.JSONWebKey, error) {
 	if len(body) > maxJWKSBytes {
 		return nil, fmt.Errorf("JWKS is larger than %d bytes", maxJWKSBytes)
 	}
-	return parseJWKS(body)
+	return body, nil
 }
 
-// parseJWKS reads a JWKS, keeping every public signing key it can parse. A
-// key of a type this build does not know is skipped rather than failing the
-// whole set, so a provider that adds one does not lock every client out.
-func parseJWKS(body []byte) ([]jose.JSONWebKey, error) {
+// parseJWKS reads a JWKS, keeping every public signing key it can parse and
+// returning every other key as skipped, with why. A key this build cannot use
+// is skipped rather than failing the whole set, so a provider that adds one
+// does not lock every client out. Only a document that does not decode is an
+// error; one whose every key is skipped returns no keys.
+func parseJWKS(body []byte) ([]jose.JSONWebKey, []skippedKey, error) {
 	var raw struct {
 		Keys []json.RawMessage `json:"keys"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("decoding JWKS: %w", err)
+		return nil, nil, fmt.Errorf("decoding JWKS: %w", err)
 	}
 	keys := make([]jose.JSONWebKey, 0, len(raw.Keys))
+	var skipped []skippedKey
 	for _, r := range raw.Keys {
 		var key jose.JSONWebKey
 		if err := key.UnmarshalJSON(r); err != nil {
+			skipped = append(skipped, skippedKey{kid: rawKeyID(r), reason: skipUnparseable, detail: err.Error()})
 			continue
 		}
-		if !key.IsPublic() || key.Use == "enc" {
-			continue
+		switch {
+		case !key.IsPublic():
+			skipped = append(skipped, skippedKey{kid: key.KeyID, reason: skipNotPublic})
+		case key.Use == "enc":
+			skipped = append(skipped, skippedKey{kid: key.KeyID, reason: skipEncryption})
+		default:
+			keys = append(keys, key)
 		}
-		keys = append(keys, key)
 	}
-	if len(keys) == 0 {
-		return nil, errors.New("JWKS has no public signing key")
+	return keys, skipped, nil
+}
+
+// rawKeyID is the kid of a key go-jose could not parse, or empty when even
+// that cannot be read.
+func rawKeyID(r json.RawMessage) string {
+	var key struct {
+		KeyID string `json:"kid"`
 	}
-	return keys, nil
+	if err := json.Unmarshal(r, &key); err != nil {
+		return ""
+	}
+	return key.KeyID
 }
 
 // findKey returns the key whose kid is kid and whose alg, when the JWKS

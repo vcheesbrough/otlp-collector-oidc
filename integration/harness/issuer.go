@@ -211,6 +211,64 @@ func (i *Issuer) newOversized(t *testing.T) signingKey {
 	return signingKey{kid: i.kid("rsa-oversized"), private: private}
 }
 
+// PublishEncryptionKey publishes an RSA public key marked "use": "enc"
+// alongside the others and returns its kid: a key the collector must ignore.
+func (i *Issuer) PublishEncryptionKey(t *testing.T) string {
+	t.Helper()
+	key := i.newRSA(t)
+	public := key.public()
+	public.Use = "enc"
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.published = append(i.published, public)
+	return key.kid
+}
+
+// PublishPrivateKey publishes an EC key with its private part alongside the
+// others and returns its kid, as a misconfigured provider might: a key the
+// collector must ignore. The key is generated for the run, never stored.
+func (i *Issuer) PublishPrivateKey(t *testing.T) string {
+	t.Helper()
+	key := i.newEC(t)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.published = append(i.published, jose.JSONWebKey{Key: key.private, KeyID: key.kid, Use: "sig"})
+	return key.kid
+}
+
+// Unpublish removes the key whose kid is kid from the JWKS and returns it, so
+// Publish can put the same key back, as a provider whose key leaves the set
+// and returns does.
+func (i *Issuer) Unpublish(t *testing.T, kid string) jose.JSONWebKey {
+	t.Helper()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for n, key := range i.published {
+		if key.KeyID == kid {
+			i.published = append(i.published[:n:n], i.published[n+1:]...)
+			return key
+		}
+	}
+	require.FailNow(t, "no published key has that kid", "%s", kid)
+	return jose.JSONWebKey{}
+}
+
+// Publish adds key to the JWKS.
+func (i *Issuer) Publish(key jose.JSONWebKey) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.published = append(i.published, key)
+}
+
+// KeyID is the kid in token's protected header.
+func KeyID(t *testing.T, token string) string {
+	t.Helper()
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.RS256, jose.ES256})
+	require.NoError(t, err)
+	require.Len(t, jws.Signatures, 1)
+	return jws.Signatures[0].Header.KeyID
+}
+
 // SignHMACConfused signs claims with HS256, keyed by the issuer's published
 // RSA public key and naming its kid: the algorithm-confusion attack a
 // verifier that trusts alg would accept.

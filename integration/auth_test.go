@@ -291,6 +291,21 @@ func tokenProfile(t *testing.T, env shipped) {
 	})
 }
 
+// ignoredKeyWarnings is every warning in out that names kid as a JWKS key
+// the collector ignores.
+func ignoredKeyWarnings(out, kid string) []string {
+	return regexp.MustCompile(`(?m)^.*\bwarn\b.*Ignoring a JWKS key.*"kid": ?"`+regexp.QuoteMeta(kid)+`".*$`).FindAllString(out, -1)
+}
+
+// awaitFetches waits until iss has served its JWKS n more times.
+func awaitFetches(t *testing.T, iss *harness.Issuer, n int64) {
+	t.Helper()
+	from := iss.JWKSFetches()
+	require.Eventually(t, func() bool {
+		return iss.JWKSFetches()-from >= n
+	}, eventually, 20*time.Millisecond, "the collector stopped reading the JWKS")
+}
+
 // TestKeys covers the key set's lifecycle: a rotated-in kid is found by one
 // refresh, a stream of unknown kids cannot make every request a fetch, and a
 // key the issuer removes stops being trusted within OIDC_JWKS_REFRESH.
@@ -336,6 +351,79 @@ func TestKeys(t *testing.T) {
 			require.Equal(t, codes.OK, got.code, "a key published beside an oversized one is not trusted: %s", got.message)
 		}
 		assert.Equal(t, int64(1), iss.JWKSFetches()-fetches, "the oversized key's first miss is the one re-read; it carried both new keys")
+
+		kid := harness.KeyID(t, oversized)
+		require.Eventually(t, func() bool {
+			return len(ignoredKeyWarnings(env.collector.Output(), kid)) > 0
+		}, eventually, 20*time.Millisecond, "the re-read never named the oversized key it ignored")
+		warnings := ignoredKeyWarnings(env.collector.Output(), kid)
+		require.Len(t, warnings, 1, "warnings for %s:\n%s", kid, strings.Join(warnings, "\n"))
+		assert.Regexp(t, `"reason": ?"unparseable"`, warnings[0])
+		assert.Contains(t, warnings[0], "RSA modulus size", "the warning carries go-jose's error")
+	})
+
+	// Every key a read ignores is named once, with why, when a read first
+	// finds it: a provider that always publishes one does not write a line
+	// per scheduled re-read, and a key that appears later is named when it
+	// does. Each reason has its key here.
+	t.Run("ignored keys are logged once each, by kid and reason", func(t *testing.T) {
+		env := startShipped(t, map[string]string{"OIDC_JWKS_REFRESH": "100ms"})
+		iss := env.issuer
+		oversized := iss.SignOversized(t, iss.Claims())
+		ignored := map[string]string{
+			harness.KeyID(t, oversized): "unparseable",
+			iss.PublishEncryptionKey(t): "encryption",
+			iss.PublishPrivateKey(t):    "not_public",
+		}
+		valid := iss.Sign(t, jose.ES256, iss.Claims())
+		for _, p := range protocols {
+			got := env.clients.present(t, p, bearer(oversized), "keys/ignored/"+p.String())
+			require.Equal(t, "invalid token: unknown kid", got.message)
+			got = env.clients.present(t, p, bearer(valid), "keys/beside-ignored/"+p.String())
+			require.Equal(t, codes.OK, got.code, got.message)
+		}
+		require.Eventually(t, func() bool {
+			out := env.collector.Output()
+			for kid := range ignored {
+				if len(ignoredKeyWarnings(out, kid)) == 0 {
+					return false
+				}
+			}
+			return true
+		}, eventually, 20*time.Millisecond, "an ignored key was never named")
+		awaitFetches(t, iss, 3)
+
+		later := harness.KeyID(t, iss.SignOversized(t, iss.Claims()))
+		ignored[later] = "unparseable"
+		require.Eventually(t, func() bool {
+			return len(ignoredKeyWarnings(env.collector.Output(), later)) > 0
+		}, eventually, 20*time.Millisecond, "a key ignored only by later reads was never named")
+		awaitFetches(t, iss, 3)
+
+		out := env.collector.Output()
+		for kid, reason := range ignored {
+			warnings := ignoredKeyWarnings(out, kid)
+			require.Len(t, warnings, 1, "warnings for %s over re-reads:\n%s", kid, strings.Join(warnings, "\n"))
+			assert.Regexp(t, `"reason": ?"`+reason+`"`, warnings[0], "kid %s", kid)
+		}
+		assert.NotContains(t, out, valid, "a token was logged")
+
+		// A key that leaves the JWKS and comes back is named again: the log
+		// remembers only the latest read, not every key it has ever named.
+		returning := harness.KeyID(t, oversized)
+		key := iss.Unpublish(t, returning)
+		awaitFetches(t, iss, 3)
+		iss.Publish(key)
+		require.Eventually(t, func() bool {
+			return len(ignoredKeyWarnings(env.collector.Output(), returning)) >= 2
+		}, eventually, 20*time.Millisecond, "a key that left the JWKS and returned was not named again")
+		awaitFetches(t, iss, 3)
+		for _, p := range protocols {
+			got := env.clients.present(t, p, bearer(oversized), "keys/returned/"+p.String())
+			require.Equal(t, "invalid token: unknown kid", got.message)
+		}
+		warnings := ignoredKeyWarnings(env.collector.Output(), returning)
+		assert.Len(t, warnings, 2, "warnings for %s after it left and returned:\n%s", returning, strings.Join(warnings, "\n"))
 	})
 
 	t.Run("rotation out", func(t *testing.T) {
@@ -388,11 +476,19 @@ func TestOnlyKeyOversized(t *testing.T) {
 	cl := newClients(t, c.ListenAddr, cert.Pool, iss.Sign(t, jose.RS256, iss.Claims()))
 
 	require.Eventually(t, func() bool {
-		return iss.JWKSFetches() >= 2
+		return iss.JWKSFetches() >= 3
 	}, eventually, 20*time.Millisecond, "the collector never retried the JWKS")
+	kid := harness.KeyID(t, iss.Sign(t, jose.RS256, iss.Claims()))
+	require.Eventually(t, func() bool {
+		return len(ignoredKeyWarnings(c.Output(), kid)) > 0
+	}, eventually, 20*time.Millisecond, "the only key was never named as ignored")
+	awaitFetches(t, iss, 2)
 	out := c.Output()
 	assert.Contains(t, out, "OIDC discovery failed")
 	assert.Contains(t, out, "JWKS has no public signing key")
+	warnings := ignoredKeyWarnings(out, kid)
+	require.Len(t, warnings, 1, "a retried load names the key again:\n%s", strings.Join(warnings, "\n"))
+	assert.Regexp(t, `"reason": ?"unparseable"`, warnings[0])
 	for _, p := range protocols {
 		got := cl.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("only-oversized/"+p.String(), 1))
 		assert.Equal(t, codes.Unavailable, got.code, got.message)
