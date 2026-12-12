@@ -18,7 +18,7 @@ on:
     branches: [main, "v*"]
 
 permissions:
-  contents: write # push the iteration tag
+  contents: write # push the iteration tag and create its GitHub release
   packages: write
   pull-requests: read
 
