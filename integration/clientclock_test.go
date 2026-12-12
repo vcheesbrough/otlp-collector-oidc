@@ -563,8 +563,9 @@ func TestClientClockOff(t *testing.T) {
 			})
 		}
 	}
-	corrected, _ := clockCounts(t, env, "corrected")
-	assert.Zero(t, corrected, "a switched-off correction corrected a request")
+	correctedTraces, correctedLogs := clockCounts(t, env, "corrected")
+	assert.Zero(t, correctedTraces, "a switched-off correction counted a traces request as corrected")
+	assert.Zero(t, correctedLogs, "a switched-off correction counted a logs request as corrected")
 }
 
 // clientClockDefaults is the shipped shape's half of TestClientClock: with
