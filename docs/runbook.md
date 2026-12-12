@@ -113,7 +113,11 @@ answered `200`, so it is gone; what the full queue refused was answered `503` /
 `Unauthenticated` from the upstream means `OTEL_EXPORTER_OTLP_HEADERS`. The
 **Queue fill** panel near 1 means the upstream is slower than the traffic, or
 down. Do not restart the collector: it drops what is queued. Fix the upstream and
-the queue drains by itself.
+the queue drains by itself. Refusals at the queue with the **Queue fill** panel
+low and the upstream healthy mean a client sends single exports carrying more
+items than `UPSTREAM_QUEUE_SIZE`: they never fit, and the client retries them
+until its own timeout. Raise `UPSTREAM_QUEUE_SIZE` above the largest export, or
+have the client send smaller batches.
 
 **False positive:** a short upstream restart longer than the retry window.
 
