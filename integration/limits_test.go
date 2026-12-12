@@ -147,6 +147,7 @@ func TestRefusesToStart(t *testing.T) {
 		{name: "no metric streams", opts: harness.Options{Env: with("MAX_METRIC_STREAMS", "0")}, wantText: "MAX_METRIC_STREAMS (0) must be at least 1"},
 		{name: "zero delta staleness", opts: harness.Options{Env: with("DELTA_MAX_STALE", "0s")}, wantText: "DELTA_MAX_STALE (0s) must be positive"},
 		{name: "negative future skew", opts: harness.Options{Env: with("MAX_FUTURE_SKEW", "-1m")}, wantText: "MAX_FUTURE_SKEW (-1m0s) must not be negative"},
+		{name: "negative client clock offset", opts: harness.Options{Env: with("MAX_CLIENT_CLOCK_OFFSET", "-1h")}, wantText: "MAX_CLIENT_CLOCK_OFFSET (-1h0m0s) must not be negative"},
 		{name: "zero past age", opts: harness.Options{Env: with("MAX_PAST_AGE", "0s")}, wantText: "MAX_PAST_AGE (0s) must be positive"},
 		{name: "no upstream endpoint", opts: harness.Options{Env: with("OTEL_EXPORTER_OTLP_ENDPOINT", "")}, wantText: "OTEL_EXPORTER_OTLP_ENDPOINT is required"},
 		// Values that do not parse.

@@ -51,9 +51,10 @@ func resourceActions(claims, clientResource KeyValueList) []resourceAction {
 }
 
 // identityProcessors is the processor chain of every client traces and logs
-// pipeline, from one list so the two cannot diverge: the bounds first, so
-// what is dropped costs nothing further, then identity. Batching is the
-// exporter's.
+// pipeline, from one list so the two cannot diverge: the client's clock is
+// corrected first, so the bounds judge the corrected timestamps; then the
+// bounds, so what is dropped costs nothing further; then identity. Batching
+// is the exporter's.
 func identityProcessors() []string {
-	return []string{"memory_limiter", "filter/bounds", "transform/bounds", "attributes/identity", "resource/identity"}
+	return []string{"memory_limiter", "clientclock", "filter/bounds", "transform/bounds", "attributes/identity", "resource/identity"}
 }

@@ -65,6 +65,16 @@ func newClientsVia(t *testing.T, f harness.Frontend, bearer string) clients {
 	}
 }
 
+// withHeader is c also sending name on every request, once per value: a
+// request header over HTTP, metadata over gRPC.
+func (c clients) withHeader(name string, values ...string) clients {
+	return clients{
+		http:  c.http.WithHeader(name, values...),
+		http1: c.http1.WithHeader(name, values...),
+		grpc:  c.grpc.WithHeader(name, values...),
+	}
+}
+
 // outcome is an export's answer in terms both protocols share.
 type outcome struct {
 	// httpStatus is the HTTP status; zero over gRPC.

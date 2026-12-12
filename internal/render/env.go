@@ -79,9 +79,13 @@ type BoundsSettings struct {
 	AllowedServiceNames ServiceNamePattern `env:"ALLOWED_SERVICE_NAMES" required:"true" doc:"Regular expression the whole 'service.name' of a resource must match; a resource that does not, or has none, is dropped with its spans and records, and counted. 'service.name' becomes a stream label downstream, so a client inventing names costs cardinality: '.*' admits any, explicitly"`
 	MaxFutureSkew       time.Duration      `env:"MAX_FUTURE_SKEW"       default:"5m"     doc:"A timestamp further ahead than this is set to the collector's now"`
 	MaxPastAge          time.Duration      `env:"MAX_PAST_AGE"          default:"48h"    doc:"A span started, or a log record timestamped, longer ago than this is dropped and counted (a backend's ingestion window). A span with no start is dropped; a record with no timestamp is kept"`
+	// MaxClientClockOffset is applied first, so the two bounds above see
+	// corrected timestamps.
+	MaxClientClockOffset time.Duration `env:"MAX_CLIENT_CLOCK_OFFSET" default:"168h" doc:"A request whose 'x-client-time' header (the client's clock, Unix nanoseconds) is within this of the collector's clock, either way, has every span and log record timestamp shifted by the difference, recorded on each as 'clock.offset_ms'. Further off, the header is ignored and counted. '0s' corrects nothing: every request carrying the header is then counted as 'out_of_bounds'"`
 }
 
-// Validate refuses a negative bound, which would drop or clamp everything.
+// Validate refuses a negative bound, which would drop or clamp everything,
+// or could never be met.
 func (s BoundsSettings) Validate() error {
 	var errs []error
 	if s.MaxFutureSkew < 0 {
@@ -89,6 +93,9 @@ func (s BoundsSettings) Validate() error {
 	}
 	if s.MaxPastAge <= 0 {
 		errs = append(errs, fmt.Errorf("MAX_PAST_AGE (%s) must be positive", s.MaxPastAge))
+	}
+	if s.MaxClientClockOffset < 0 {
+		errs = append(errs, fmt.Errorf("MAX_CLIENT_CLOCK_OFFSET (%s) must not be negative", s.MaxClientClockOffset))
 	}
 	return errors.Join(errs...)
 }

@@ -9,6 +9,9 @@ receivers:
       cert_file: "/etc/otlp-collector-oidc/tls/cert.pem"
       key_file: "/etc/otlp-collector-oidc/tls/key.pem"
       reload_interval: "1m0s"
+    # Request headers reach the pipeline as client metadata: clientclock
+    # reads the client's time from x-client-time.
+    include_metadata: true
     auth:
       authenticator: oidcclientauth
 
@@ -17,6 +20,11 @@ processors:
     check_interval: 1s
     limit_mib: 64
     spike_limit_mib: 16
+  # The client's clock, from the x-client-time header: every span and record
+  # timestamp of a request within MAX_CLIENT_CLOCK_OFFSET of the collector's
+  # clock is shifted by the difference, before the bounds judge it.
+  clientclock:
+    max_offset: "168h0m0s"
   # The payload bounds (bounds.go): a service.name outside
   # ALLOWED_SERVICE_NAMES, or a timestamp older than MAX_PAST_AGE, drops the
   # item after the client has had its 200; the filter's own counters on :8888
@@ -148,11 +156,11 @@ service:
   pipelines:
     traces:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/bounds, transform/bounds, attributes/identity, resource/identity]
+      processors: [memory_limiter, clientclock, filter/bounds, transform/bounds, attributes/identity, resource/identity]
       exporters: [otlp_grpc]
     logs:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/bounds, transform/bounds, attributes/identity, resource/identity]
+      processors: [memory_limiter, clientclock, filter/bounds, transform/bounds, attributes/identity, resource/identity]
       exporters: [otlp_grpc]
     metrics:
       receivers: [otlpsingleport]

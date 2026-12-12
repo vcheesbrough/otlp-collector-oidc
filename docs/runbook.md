@@ -82,6 +82,42 @@ backlog after being offline longer than `MAX_PAST_AGE`.
 **Why no alert:** the fix is the client author's, not the operator's; an alert would
 page someone who cannot act on it.
 
+## Client clock not corrected (dashboard panel, no alert)
+
+**Means:** on the **Client clock** row, every trace and log request is counted by
+what was done with its `x-client-time` header, the client's own clock as Unix
+nanoseconds. Only `corrected` requests have their timestamps shifted onto the
+collector's clock, each span and record carrying the shift as `clock.offset_ms`. The
+rest arrive as the client stamped them, and the payload bounds then judge those
+timestamps: a slow device's data is dropped as older than `MAX_PAST_AGE` (*Dropped by
+the bounds* rises with it), and a fast one's, beyond `MAX_FUTURE_SKEW`, is set to now.
+
+- `no_header` — the client does not state its time. Expected from a client build
+  that predates the header, and from any stock SDK.
+- `invalid_header` — the header is not one positive decimal integer: sent twice,
+  empty, a fraction, a date string.
+- `out_of_bounds` — the stated time is further from the collector's clock than
+  `MAX_CLIENT_CLOCK_OFFSET`. Almost always a client sending milliseconds
+  (`Date.now()`) or seconds rather than nanoseconds; otherwise a device whose clock
+  really is that wrong. With `MAX_CLIENT_CLOCK_OFFSET=0s`, the correction switched
+  off, every request carrying the header is counted here, and that is expected.
+
+**Check first:** which client build started it (the upstream's `service.version`).
+For a correction that looks wrong in a trace, read `clock.offset_ms` on the span: it
+is the shift applied, in milliseconds, positive when the device was behind. It
+includes the request's upload time, so it runs late by that much, never early. A
+`clock.offset_ms` that grows with the age of a page or an app session, with data
+landing ever later and finally flattened to now by `MAX_FUTURE_SKEW`, is a client
+that set `x-client-time` once — a static exporter `headers` object — instead of on
+every attempt: each request then states a staler time, and is counted `corrected`,
+so the panel does not show it. If
+the collector's own clock is wrong, every client is "corrected" onto it: check the
+host's time synchronisation when `clock.offset_ms` is large and alike across
+unrelated devices.
+
+**Why no alert:** the fix is the client author's; the operator's only lever is
+`MAX_CLIENT_CLOCK_OFFSET`, and `0s` turns the correction off.
+
 ## Client metrics dropped or capped (dashboard panels, no alert)
 
 **Means:** on the **Client metrics** row, *Dropped by name* is client datapoints for a

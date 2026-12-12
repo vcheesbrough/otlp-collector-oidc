@@ -21,6 +21,10 @@ for the public side.
 5. **Rate-limit by source address** on both. The product never rate-limits; body size
    is capped by the collector (`MAX_REQUEST_BODY_BYTES`), request rate is the edge's.
 
+Request headers pass through unchanged too: `Authorization`, and `x-client-time`,
+from which the collector corrects the client's clock. A proxy that drops unknown
+headers turns that correction off.
+
 The collector's answers pass through unchanged: a client without a token gets the
 collector's `401 no token` (gRPC `Unauthenticated`), not a proxy page.
 

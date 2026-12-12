@@ -13,6 +13,9 @@ receivers:
     path: ./
 
 processors:
+  - gomod: github.com/vcheesbrough/otlp-collector-oidc v0.0.0
+    import: github.com/vcheesbrough/otlp-collector-oidc/processor/clientclock
+    path: ./
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/attributesprocessor v0.167.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourceprocessor v0.167.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.167.0
