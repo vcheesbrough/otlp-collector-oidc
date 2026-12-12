@@ -5,8 +5,8 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/coreos/go-oidc/v3 v3.21.0
-	github.com/go-jose/go-jose/v4 v4.1.8
+	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/uuid v1.6.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/processor/attributesprocessor v0.167.0
@@ -45,7 +45,7 @@ require (
 	go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0
 	go.opentelemetry.io/collector/receiver/receivertest v0.167.0
 	go.opentelemetry.io/collector/service v0.167.0
-	go.opentelemetry.io/contrib/bridges/otelzap v0.21.0
+	go.opentelemetry.io/contrib/bridges/otelzap v0.21.1
 	go.opentelemetry.io/contrib/otelconf v0.28.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
@@ -55,7 +55,7 @@ require (
 	go.uber.org/zap v1.28.0
 	go.yaml.in/yaml/v3 v3.0.6
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.85.1
 	google.golang.org/protobuf v1.36.12
 )
 
