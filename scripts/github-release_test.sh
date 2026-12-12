@@ -15,6 +15,7 @@ failures=0
 #   versions   the package versions, as the REST API lists them
 #   late       present: the first versions listing is empty, as GHCR's can
 #              be just after a push
+#   createfail present: release create fails
 # It records every call in calls, the create arguments one per line in
 # create, and the notes file's contents in notes.
 cat >"$work/gh" <<'EOF'
@@ -24,6 +25,7 @@ echo "$*" >>"$STUB/calls"
 case "$1 $2" in
 "release view") [ -e "$STUB/exists" ] ;;
 "release create")
+	[ ! -e "$STUB/createfail" ] || { echo "HTTP 422" >&2; exit 1; }
 	shift 2
 	printf '%s\n' "$@" >"$STUB/create"
 	while [ $# -gt 0 ]; do
@@ -74,9 +76,9 @@ scenario() {
 	for t in "$@"; do git -C "$DIR" -c user.name=t -c user.email=t@t tag -a "$t" -m "$t"; done
 }
 
-# run IMAGE VERSION: runs the script in DIR, prints ok or FAIL.
+# run IMAGE VERSION [DIGEST]: runs the script in DIR, prints ok or FAIL.
 run() {
-	if (cd "$DIR" && STUB=$STUB GH="$work/gh" ATTEMPTS=2 PAUSE=0 IMAGE=$1 VERSION=$2 REPO=o/r "$script") >"$STUB/out" 2>&1; then
+	if (cd "$DIR" && STUB=$STUB GH="$work/gh" ATTEMPTS=2 PAUSE=0 IMAGE=$1 VERSION=$2 DIGEST=${3:-} REPO=o/r "$script") >"$STUB/out" 2>&1; then
 		echo ok
 	else
 		echo FAIL
@@ -141,15 +143,32 @@ scenario late v0.14.0
 expect "an image GHCR lists late succeeds" [ "$(run ghcr.io/o/p 0.14.0)" = ok ]
 expect "an image GHCR lists late is still linked" has notes 'Image: [`ghcr.io/o/p:0.14.0`](https://ghcr.example/v/2)'
 
+scenario pushed v0.14.0
+expect "a release given the pushed digest succeeds" [ "$(run ghcr.io/o/p 0.14.0 sha256:pushed)" = ok ]
+expect "the notes pull by the pushed digest" has notes 'docker pull ghcr.io/o/p@sha256:pushed'
+
+# The url label already names the release: a version GHCR does not list
+# still gets one, linking the package's page.
 scenario missing v0.15.0
-expect "a version with no image fails" [ "$(run ghcr.io/o/p 0.15.0)" = FAIL ]
-expect "a version with no image is looked for ATTEMPTS times" [ "$(grep -c packages/container "$STUB/calls")" = 2 ]
-expect "a version with no image creates no release" notcreated
+expect "a version GHCR does not list still succeeds" [ "$(run ghcr.io/o/p 0.15.0 sha256:pushed)" = ok ]
+expect "a version GHCR does not list is looked for ATTEMPTS times" [ "$(grep -c packages/container "$STUB/calls")" = 2 ]
+expect "a version GHCR does not list is still released" has create v0.15.0
+expect "a version GHCR does not list links the package's page" has notes 'Image: [`ghcr.io/o/p:0.15.0`](https://github.com/users/o/packages/container/package/p)'
+expect "a version GHCR does not list keeps the pushed digest" has notes 'docker pull ghcr.io/o/p@sha256:pushed'
+
+scenario nodigest v0.15.0
+expect "with no digest known it still succeeds" [ "$(run ghcr.io/o/p 0.15.0)" = ok ]
+expect "with no digest known the notes pull by tag" has notes 'docker pull ghcr.io/o/p:0.15.0'
+expect "with no digest known the notes leave out the digest" sh -c '! grep -q "@" "$1"' - "$STUB/notes"
 
 scenario apifail v0.14.0
 : >"$STUB/apifail"
-expect "a failing GitHub API fails the release" [ "$(run ghcr.io/o/p 0.14.0)" = FAIL ]
-expect "a failing GitHub API creates no release" notcreated
+expect "a failing GitHub API still succeeds" [ "$(run ghcr.io/o/p 0.14.0 sha256:pushed)" = ok ]
+expect "a failing GitHub API still releases, linking the package's page" has notes 'Image: [`ghcr.io/o/p:0.14.0`](https://github.com/users/o/packages/container/package/p)'
+
+scenario createfail v0.14.0
+: >"$STUB/createfail"
+expect "a failing create fails the release" [ "$(run ghcr.io/o/p 0.14.0)" = FAIL ]
 
 scenario notghcr v0.14.0
 expect "an image not on GHCR fails" [ "$(run docker.io/o/p 0.14.0)" = FAIL ]

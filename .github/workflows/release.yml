@@ -80,6 +80,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v7
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -112,5 +113,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ghcr.io/${{ github.repository }}
           VERSION: ${{ steps.plan.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
           REPO: ${{ github.repository }}
         run: scripts/github-release.sh

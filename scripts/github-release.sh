@@ -9,16 +9,21 @@
 #   IMAGE     image name, e.g. ghcr.io/vcheesbrough/otlp-collector-oidc
 #   VERSION   the released version, X.Y.Z (the tag is vX.Y.Z)
 #   REPO      owner/repo the release is created in
+#   DIGEST    the image's digest, as the push reported it; if unset, the
+#             one GHCR lists for the version
 #   GH        the GitHub CLI, gh by default (the test points it at a stub)
-#   ATTEMPTS  how often to look for the image before giving up, 6 by default
+#   ATTEMPTS  how often to look for the version's page, 6 by default
 #   PAUSE     seconds between those looks, 10 by default: GHCR lists a
 #             version pushed a moment ago only after a short delay
 # A release that already exists is left as it is, so a rerun changes
-# nothing. A version with no image fails: there is nothing to link.
+# nothing. The image's url label already names this release when it runs,
+# so a version GHCR does not list (late, or the API refused) still gets its
+# release, linking the package's page instead; only the create can fail.
 set -eu
 
 : "${IMAGE:?}" "${VERSION:?}" "${REPO:?}"
 GH=${GH:-gh}
+DIGEST=${DIGEST:-}
 ATTEMPTS=${ATTEMPTS:-6}
 PAUSE=${PAUSE:-10}
 tag="v$VERSION"
@@ -37,7 +42,7 @@ path=${IMAGE#ghcr.io/}
 [ "$path" != "$IMAGE" ] || fail "not a GHCR image: $IMAGE"
 owner=${path%%/*}
 package=$(printf '%s' "${path#*/}" | sed 's|/|%2F|g')
-type=$("$GH" api "users/$owner" --jq .type)
+type=$("$GH" api "users/$owner" --jq .type) || type=""
 case "$type" in
 Organization) scope="orgs/$owner" ;;
 *) scope="users/$owner" ;;
@@ -46,15 +51,21 @@ esac
 attempt=1
 while :; do
 	versions=$("$GH" api --paginate "$scope/packages/container/$package/versions?per_page=100" \
-		--jq ".[] | select(.metadata.container.tags | index(\"$VERSION\")) | \"\(.html_url) \(.name)\"")
+		--jq ".[] | select(.metadata.container.tags | index(\"$VERSION\")) | \"\(.html_url) \(.name)\"") || versions=""
 	found=$(printf '%s\n' "$versions" | head -n 1)
 	[ -z "$found" ] || break
-	[ "$attempt" -lt "$ATTEMPTS" ] || fail "$IMAGE:$VERSION is not on GHCR after $ATTEMPTS looks"
+	[ "$attempt" -lt "$ATTEMPTS" ] || break
 	attempt=$((attempt + 1))
 	sleep "$PAUSE"
 done
-page=${found% *}
-digest=${found#* }
+if [ -n "$found" ]; then
+	page=${found% *}
+	digest=${DIGEST:-${found#* }}
+else
+	page="https://github.com/$scope/packages/container/package/$package"
+	digest=$DIGEST
+	echo "::warning::github-release: GHCR did not list $IMAGE:$VERSION after $ATTEMPTS looks; linking the package page" >&2
+fi
 
 notes=$(mktemp)
 trap 'rm -f "$notes"' EXIT
@@ -63,9 +74,9 @@ Image: [\`$IMAGE:$VERSION\`]($page)
 
 \`\`\`sh
 docker pull $IMAGE:$VERSION
-docker pull $IMAGE@$digest
-\`\`\`
 EOF
+[ -z "$digest" ] || echo "docker pull $IMAGE@$digest" >>"$notes"
+echo '```' >>"$notes"
 
 set -- --repo "$REPO" --verify-tag --title "$tag" --notes-file "$notes" --generate-notes
 # The changes since the release before this one, not since the first commit.
