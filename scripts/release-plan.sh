@@ -4,10 +4,15 @@
 #   IMAGE      image name, e.g. ghcr.io/vcheesbrough/otlp-collector-oidc
 #   REF        what CI ran on: "main" or a tag "vX.Y.Z"
 #   PR_BRANCH  head branch of the PR merged into main ("" for a direct push)
+#   SOURCE     the repository's web URL, e.g. https://github.com/OWNER/REPO
 # Prints key=value lines for $GITHUB_OUTPUT:
 #   version    the version to link into the image
 #   tag        a git tag to create and push first, or empty
 #   tags       comma-separated image tags to publish
+#   release    the tag to publish a GitHub release for (scripts/github-release.sh),
+#              or empty for an :edge-only build
+#   url        the image's org.opencontainers.image.url: the release's page,
+#              which links back to the image, or the repository for :edge
 #
 # A merge of an iteration PR (branch feat/iteration-N-...) releases vM.N.0,
 # M being the current major: the iteration number is the minor (AGENTS.md
@@ -18,7 +23,7 @@
 # scripts/version.sh's.
 set -eu
 
-: "${IMAGE:?}" "${REF:?}"
+: "${IMAGE:?}" "${REF:?}" "${SOURCE:?}"
 PR_BRANCH=${PR_BRANCH:-}
 here=$(dirname "$0")
 
@@ -32,6 +37,7 @@ stable() {
 }
 
 tag=""
+release=""
 case "$REF" in
 main)
 	iteration=$(printf '%s\n' "$PR_BRANCH" | sed -n 's|^feat/iteration-\([0-9][0-9]*\)-.*|\1|p')
@@ -53,6 +59,7 @@ main)
 			fail "branch says iteration $iteration, but the next iteration is $next (last release $last)"
 		fi
 		tags="$IMAGE:edge,$IMAGE:$version"
+		release="v$version"
 		if stable "$version"; then tags="$tags,$IMAGE:latest"; fi
 	fi
 	;;
@@ -60,6 +67,7 @@ v*)
 	version=$("$here/version.sh")
 	[ "v$version" = "$REF" ] || fail "tag $REF does not match the checked-out version $version"
 	tags="$IMAGE:$version"
+	release="v$version"
 	if stable "$version"; then tags="$tags,$IMAGE:latest"; fi
 	;;
 *)
@@ -67,6 +75,11 @@ v*)
 	;;
 esac
 
+# Every published exact version gets a release; :edge alone does not.
+if [ -n "$release" ]; then url="$SOURCE/releases/tag/$release"; else url="$SOURCE"; fi
+
 echo "version=$version"
 echo "tag=$tag"
 echo "tags=$tags"
+echo "release=$release"
+echo "url=$url"

@@ -70,9 +70,10 @@ docs:
 docs-check:
 	$(GO) test -count=1 ./internal/render -run 'TestTemplateUsesEverySetting|TestReferenceIsCurrent|TestReferenceListsEveryVariable'
 
-## release-plan-test: the rules that decide what a release publishes.
+## release-plan-test: the rules that decide what a release publishes, and its GitHub release.
 release-plan-test:
 	scripts/release-plan_test.sh
+	scripts/github-release_test.sh
 
 ## alerts-check: the alert rules parse and pass their unit tests (promtool).
 PROMTOOL_IMAGE ?= prom/prometheus:v3.13.1

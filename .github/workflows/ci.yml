@@ -56,9 +56,9 @@ jobs:
       - name: No key material in the repository
         if: ${{ !cancelled() }}
         run: scripts/no-key-material.sh
-      - name: Release planning (scripts/release-plan.sh)
+      - name: Release planning (scripts/release-plan.sh, scripts/github-release.sh)
         if: ${{ !cancelled() }}
-        run: scripts/release-plan_test.sh
+        run: make release-plan-test
       - name: OCI labels match the release annotations
         if: ${{ !cancelled() }}
         run: scripts/oci-labels-check.sh && scripts/oci-labels-check_test.sh

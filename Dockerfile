@@ -40,13 +40,16 @@ ARG REVISION=unknown
 # The commit's own timestamp, not the build's, so rebuilding a commit gives
 # the same labels.
 ARG CREATED=1970-01-01T00:00:00Z
+# A released image's GitHub release, which links back to the image; the
+# repository for any other build (scripts/release-plan.sh).
+ARG URL=https://github.com/vcheesbrough/otlp-collector-oidc
 # The OCI image annotations (image-spec annotations.md). The static ones are
 # repeated on the release's multi-arch index in release.yml, where GHCR reads
 # them; scripts/oci-labels-check.sh keeps the two lists equal.
 LABEL org.opencontainers.image.title="otlp-collector-oidc" \
       org.opencontainers.image.description="OpenTelemetry Collector distribution that authenticates OTLP clients with OIDC" \
       org.opencontainers.image.source="https://github.com/vcheesbrough/otlp-collector-oidc" \
-      org.opencontainers.image.url="https://github.com/vcheesbrough/otlp-collector-oidc" \
+      org.opencontainers.image.url="${URL}" \
       org.opencontainers.image.documentation="https://github.com/vcheesbrough/otlp-collector-oidc/blob/main/README.md" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
       org.opencontainers.image.version="${VERSION}" \
