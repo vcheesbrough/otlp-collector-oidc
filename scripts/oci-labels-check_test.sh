@@ -22,8 +22,11 @@ fresh
 sed -i 's|index:org.opencontainers.image.licenses=.*|index:org.opencontainers.image.licenses=Apache-2.0|' "$tmp/r/.github/workflows/release.yml"
 expect fail "an annotation with a different value"
 fresh
-sed -i '/index:org.opencontainers.image.url=/d' "$tmp/r/.github/workflows/release.yml"
+sed -i '/index:org.opencontainers.image.documentation=/d' "$tmp/r/.github/workflows/release.yml"
 expect fail "an annotation missing"
+fresh
+sed -i '/^ *URL=/d' "$tmp/r/.github/workflows/release.yml"
+expect fail "a per-build label's build-arg not passed"
 fresh
 sed -i '/index:org.opencontainers.image.created=/d' "$tmp/r/.github/workflows/release.yml"
 expect fail "a per-build annotation missing"

@@ -6,7 +6,7 @@ An OpenTelemetry Collector distribution that authenticates OTLP clients with OID
 [![Release](https://github.com/vcheesbrough/otlp-collector-oidc/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/vcheesbrough/otlp-collector-oidc/actions/workflows/release.yml?query=branch%3Amain)
 [![tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Fvcheesbrough%2Fb99dc03519c995041f79014fea22c17b%2Fraw%2Fotlp-collector-oidc-tests.json)](https://github.com/vcheesbrough/otlp-collector-oidc/actions/workflows/ci.yml?query=branch%3Amain)
 [![coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Fvcheesbrough%2Fb99dc03519c995041f79014fea22c17b%2Fraw%2Fotlp-collector-oidc-coverage.json)](https://github.com/vcheesbrough/otlp-collector-oidc/actions/workflows/ci.yml?query=branch%3Amain)
-[![release](https://img.shields.io/github/v/tag/vcheesbrough/otlp-collector-oidc?sort=semver&label=release)](https://github.com/vcheesbrough/otlp-collector-oidc/tags)
+[![release](https://img.shields.io/github/v/tag/vcheesbrough/otlp-collector-oidc?sort=semver&label=release)](https://github.com/vcheesbrough/otlp-collector-oidc/releases)
 [![licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 It accepts OTLP traces, logs and metrics from user-facing clients — browsers, mobile
@@ -186,7 +186,10 @@ unit and integration tiers, and the `test-reports` artifact holds the JUnit file
 Pre-release (`0.x`): every piece of the design is built, but until `1.0.0` the
 configuration variables, the token profile and the metric names on `:8888` may still
 change between minor versions. The image is `ghcr.io/vcheesbrough/otlp-collector-oidc`,
-tagged by version; `:edge` follows `main`, and `:latest` arrives with `1.0.0`.
+tagged by version; `:edge` follows `main`, and `:latest` arrives with `1.0.0`. Each
+version's [release](https://github.com/vcheesbrough/otlp-collector-oidc/releases) links
+its image on GHCR and gives its digest; the image's `org.opencontainers.image.url`
+label links back to the release.
 
 - [Configuration reference](docs/configuration.md) — every variable, generated from
   the code.

@@ -1,10 +1,11 @@
 #!/bin/sh
 # oci-labels-check.sh: every static OCI label the Dockerfile sets is also an
 # index annotation in release.yml, with the same value, and the reverse; the
-# per-build ones (version, revision, created) must appear in both. The two
+# per-build ones (version, revision, created, url) must appear in both. The two
 # lists are written twice because GHCR reads a multi-arch image's labels from
 # its index, which docker build does not annotate.
-# Also: base.name is the runtime stage's FROM image. The repository root
+# Also: release.yml passes the build-arg behind every per-build label, and
+# base.name is the runtime stage's FROM image. The repository root
 # is $1, the current directory by default (the test points it at a copy).
 set -eu
 root=${1:-.}
@@ -19,7 +20,13 @@ if ! printf '%s\n' "$labels" | grep -qx "org.opencontainers.image.base.name=$bas
 	echo "oci-labels-check: base.name is not the runtime image, $base" >&2
 	exit 1
 fi
-static() { grep -v -E '^org\.opencontainers\.image\.(version|revision|created)='; }
+for arg in $(printf '%s\n' "$labels" | sed -n 's/^[^=]*=\${\([A-Z_]*\)}$/\1/p'); do
+	if ! grep -q "^ *$arg=" "$root/.github/workflows/release.yml"; then
+		echo "oci-labels-check: release.yml does not pass the build-arg $arg" >&2
+		exit 1
+	fi
+done
+static() { grep -v -E '^org\.opencontainers\.image\.(version|revision|created|url)='; }
 keys() { sed 's/=.*//'; }
 if [ "$(printf '%s\n' "$labels" | static)" != "$(printf '%s\n' "$annotations" | static)" ]; then
 	echo "oci-labels-check: the Dockerfile labels and release.yml index annotations differ" >&2
