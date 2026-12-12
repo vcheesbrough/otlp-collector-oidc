@@ -46,8 +46,12 @@ minutes); a failed re-read keeps the cached keys.
   next scheduled re-read: within `OIDC_JWKS_REFRESH`. That is the longest a revoked
   signing key keeps working.
 
-Keys marked `"use": "enc"`, private keys and key types the collector does not know
-are ignored.
+Keys marked `"use": "enc"`, private keys, RSA keys over 4096 bits and key types the
+collector does not know are ignored: a token signed with one is refused
+`invalid token: unknown kid`. A JWKS in which every key is ignored has no usable key
+and counts as a failed read: at startup the collector answers `not ready` and logs
+`OIDC discovery failed` with `JWKS has no public signing key` until the provider
+publishes a key it can use; on a re-read the cached keys are kept.
 
 ## Rules
 

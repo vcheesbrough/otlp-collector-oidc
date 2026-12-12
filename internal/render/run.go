@@ -139,7 +139,7 @@ func sdkVariables() []string {
 // only to flush its own logs, after it had run: every failure it joins is
 // the service's logger. The collector marks each failure by its text alone,
 // hence the prefixes, from otelcol/collector.go (shutdown) and
-// service/service.go (Shutdown) at v0.161.0; a lockstep bump re-checks them,
+// service/service.go (Shutdown) at v0.167.0; a lockstep bump re-checks them,
 // and TestOwnLogsUpstreamDown fails if they change.
 func ownLogsUndelivered(col *otelcol.Collector, err error) bool {
 	return col.GetState() == otelcol.StateClosed && onlyLoggerShutdown(err)

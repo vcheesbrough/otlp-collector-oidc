@@ -316,6 +316,28 @@ func TestKeys(t *testing.T) {
 		assert.Equal(t, int64(0), iss.JWKSFetches()-fetches, "unknown kids right after a refresh fetch nothing")
 	})
 
+	// go-jose refuses to parse an RSA JWK over 4096 bits (GO-2026-6810), so
+	// such a key is never in the cache: its tokens name an unknown kid, and
+	// the rest of the JWKS keeps working. The sibling key is rotated in
+	// after the collector's first load, so it can only be known from the
+	// re-read that also carried the oversized key: accepting it proves that
+	// re-read succeeded rather than failed and left the old cache.
+	t.Run("an RSA key over 4096 bits is ignored", func(t *testing.T) {
+		env := startShipped(t, nil)
+		iss := env.issuer
+		iss.Rotate(t)
+		rotated := iss.Sign(t, jose.RS256, iss.Claims())
+		oversized := iss.SignOversized(t, iss.Claims())
+		fetches := iss.JWKSFetches()
+		for _, p := range protocols {
+			got := env.clients.present(t, p, bearer(oversized), "keys/oversized/"+p.String())
+			require.Equal(t, "invalid token: unknown kid", got.message)
+			got = env.clients.present(t, p, bearer(rotated), "keys/beside-oversized/"+p.String())
+			require.Equal(t, codes.OK, got.code, "a key published beside an oversized one is not trusted: %s", got.message)
+		}
+		assert.Equal(t, int64(1), iss.JWKSFetches()-fetches, "the oversized key's first miss is the one re-read; it carried both new keys")
+	})
+
 	t.Run("rotation out", func(t *testing.T) {
 		env := startShipped(t, map[string]string{"OIDC_JWKS_REFRESH": "200ms"})
 		iss := env.issuer
@@ -342,6 +364,41 @@ func TestKeys(t *testing.T) {
 			assert.Equal(t, codes.OK, got.code, "a failed refresh keeps the cache: %s", got.message)
 		}
 	})
+}
+
+// TestOnlyKeyOversized starts the collector against a provider whose one
+// signing key is an RSA key over 4096 bits: the JWKS has no key it can use,
+// so the first load never completes, the warning says why, and every export
+// is answered not ready.
+func TestOnlyKeyOversized(t *testing.T) {
+	cert := harness.NewCertificate(t)
+	sink := harness.NewSink(t)
+	iss := harness.NewIssuer(t)
+	iss.OnlyOversized(t)
+	iss.Start(t)
+	vars := oidcEnv(iss)
+	maps.Copy(vars, map[string]string{
+		"TLS_CERT_FILE":               cert.CertFile,
+		"TLS_KEY_FILE":                cert.KeyFile,
+		"OTEL_EXPORTER_OTLP_ENDPOINT": sink.Endpoint(),
+		"BATCH_TIMEOUT":               "50ms",
+		"OIDC_DISCOVERY_RETRY":        "100ms",
+	})
+	c := harness.Start(t, binary, harness.Options{Env: vars})
+	cl := newClients(t, c.ListenAddr, cert.Pool, iss.Sign(t, jose.RS256, iss.Claims()))
+
+	require.Eventually(t, func() bool {
+		return iss.JWKSFetches() >= 2
+	}, eventually, 20*time.Millisecond, "the collector never retried the JWKS")
+	out := c.Output()
+	assert.Contains(t, out, "OIDC discovery failed")
+	assert.Contains(t, out, "JWKS has no public signing key")
+	for _, p := range protocols {
+		got := cl.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("only-oversized/"+p.String(), 1))
+		assert.Equal(t, codes.Unavailable, got.code, got.message)
+		assert.Equal(t, "not ready", got.message, "over %s", p)
+	}
+	assert.True(t, c.Healthy(t.Context()), "an unusable JWKS does not make the process unhealthy")
 }
 
 // TestNotReady starts the collector with its issuer unreachable: it runs and

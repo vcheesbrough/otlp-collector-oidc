@@ -3,7 +3,7 @@
 # Build: the collector distribution. components.go is ocb's output, committed
 # and drift-checked in CI; the binary is `go build` of cmd/otlp-collector-oidc
 # so the version comes from the linker.
-FROM --platform=$BUILDPLATFORM golang:1.27.1-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=0.0.0-dev+unknown
