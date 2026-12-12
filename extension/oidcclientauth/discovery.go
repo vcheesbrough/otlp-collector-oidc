@@ -24,6 +24,9 @@ type provider struct {
 	client  *http.Client
 	logger  *zap.Logger
 	now     func() time.Time
+	// skips warns about the keys JWKS reads ignore; it outlives each
+	// discovery attempt's key set, so a retried load does not warn again.
+	skips skipObserver
 	// ready receives the loaded key set, once.
 	ready func(*keySet)
 }
@@ -99,7 +102,7 @@ func (p *provider) load(ctx context.Context) (*keySet, error) {
 	if meta.JWKSURI == "" {
 		return nil, errors.New("discovery document has no jwks_uri")
 	}
-	keys := newKeySet(p.client, meta.JWKSURI, p.now)
+	keys := newKeySet(p.client, meta.JWKSURI, p.now, p.skips)
 	if err := keys.refresh(ctx); err != nil {
 		return nil, err
 	}

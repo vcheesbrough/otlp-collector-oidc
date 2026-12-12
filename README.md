@@ -159,7 +159,8 @@ provider signed by a private CA is trusted by mounting the CA and setting
   the configuration was rendered or mounted, the value every variable took and each
   signal's resolved upstream, headers named but never valued. A
   refusal logs one warning per reason per `REJECTION_LOG_INTERVAL`, with `reason` as
-  a field and the count it suppressed; never the token.
+  a field and the count it suppressed; never the token. A JWKS key the collector
+  ignores is logged once, by `kid` and reason, when a read first finds it.
 
 ## Development
 

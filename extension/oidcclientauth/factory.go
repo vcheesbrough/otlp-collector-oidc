@@ -56,6 +56,7 @@ func newAuthenticator(set extension.Settings, cfg *Config, httpClient *http.Clie
 		client:  httpClient,
 		logger:  set.Logger,
 		now:     now,
+		skips:   newSkipLog(set.Logger, cfg.IssuerURL),
 		ready:   a.keys.Store,
 	}
 	return a, nil

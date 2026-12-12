@@ -30,9 +30,10 @@ the error. From the container, is `OIDC_ISSUER_URL/.well-known/openid-configurat
 reachable, and does its `issuer` equal `OIDC_ISSUER_URL` exactly? If the error is
 `JWKS has no public signing key`, the provider answers but publishes no key the
 collector can use, most often because its only signing key is an RSA key over 4096
-bits ([token profile](token-profile.md)): give the provider a key of 4096 bits or
-fewer, or an EC key. The collector
-retries every `OIDC_DISCOVERY_RETRY` and recovers by itself once the provider
+bits ([token profile](token-profile.md)); the `Ignoring a JWKS key` warning names
+each key it skipped by `kid`, with `reason` (and go-jose's `error` for a key it
+could not parse). Give the provider a key of 4096 bits or fewer, or an EC key. The
+collector retries every `OIDC_DISCOVERY_RETRY` and recovers by itself once the provider
 answers; restarting does not help.
 
 **False positive:** a few minutes after a deploy while the provider itself starts.
@@ -54,7 +55,9 @@ explain, sustained. The `reason` label says which rule:
   the key present in the provider's JWKS means the collector does not use that key
   for the token: the key is one it ignores (an RSA key over 4096 bits among them,
   see [the token profile](token-profile.md)), or the JWKS states an `alg` for it
-  that the token's header does not match.
+  that the token's header does not match. An ignored key is named once, when a JWKS
+  read first finds it, by the `Ignoring a JWKS key` warning with its `kid` and
+  `reason`.
 
 **Check first:** the rate-limited `Refused a request` warnings in the collector's
 logs, which carry `reason` and the failing rule, never the token. Mint a token as a
