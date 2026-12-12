@@ -153,7 +153,7 @@ scenario missing v0.15.0
 expect "a version GHCR does not list still succeeds" [ "$(run ghcr.io/o/p 0.15.0 sha256:pushed)" = ok ]
 expect "a version GHCR does not list is looked for ATTEMPTS times" [ "$(grep -c packages/container "$STUB/calls")" = 2 ]
 expect "a version GHCR does not list is still released" has create v0.15.0
-expect "a version GHCR does not list links the package's page" has notes 'Image: [`ghcr.io/o/p:0.15.0`](https://github.com/users/o/packages/container/package/p)'
+expect "a version GHCR does not list links the package's page" has notes 'Image: [`ghcr.io/o/p:0.15.0`](https://github.com/o/r/pkgs/container/p)'
 expect "a version GHCR does not list keeps the pushed digest" has notes 'docker pull ghcr.io/o/p@sha256:pushed'
 
 scenario nodigest v0.15.0
@@ -164,7 +164,13 @@ expect "with no digest known the notes leave out the digest" sh -c '! grep -q "@
 scenario apifail v0.14.0
 : >"$STUB/apifail"
 expect "a failing GitHub API still succeeds" [ "$(run ghcr.io/o/p 0.14.0 sha256:pushed)" = ok ]
-expect "a failing GitHub API still releases, linking the package's page" has notes 'Image: [`ghcr.io/o/p:0.14.0`](https://github.com/users/o/packages/container/package/p)'
+expect "a failing GitHub API still releases, linking the package's page" has notes 'Image: [`ghcr.io/o/p:0.14.0`](https://github.com/o/r/pkgs/container/p)'
+
+scenario orgapifail v0.14.0
+echo Organization >"$STUB/type"
+: >"$STUB/apifail"
+expect "an organisation's image with a failing GitHub API still succeeds" [ "$(run ghcr.io/o/p 0.14.0 sha256:pushed)" = ok ]
+expect "an organisation's fallback is the repository's package page" has notes 'Image: [`ghcr.io/o/p:0.14.0`](https://github.com/o/r/pkgs/container/p)'
 
 scenario createfail v0.14.0
 : >"$STUB/createfail"

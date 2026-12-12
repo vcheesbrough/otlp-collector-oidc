@@ -18,7 +18,8 @@
 # A release that already exists is left as it is, so a rerun changes
 # nothing. The image's url label already names this release when it runs,
 # so a version GHCR does not list (late, or the API refused) still gets its
-# release, linking the package's page instead; only the create can fail.
+# release, linking the package's page instead. Only a non-GHCR IMAGE or a
+# failing create fails it.
 set -eu
 
 : "${IMAGE:?}" "${VERSION:?}" "${REPO:?}"
@@ -62,7 +63,9 @@ if [ -n "$found" ]; then
 	page=${found% *}
 	digest=${DIGEST:-${found#* }}
 else
-	page="https://github.com/$scope/packages/container/package/$package"
+	# The repository's package page: it needs no account-type lookup, which
+	# fails along with the listing, and the source label links the two.
+	page="https://github.com/$REPO/pkgs/container/$package"
 	digest=$DIGEST
 	echo "::warning::github-release: GHCR did not list $IMAGE:$VERSION after $ATTEMPTS looks; linking the package page" >&2
 fi
