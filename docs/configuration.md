@@ -66,7 +66,7 @@ Every `OTEL_EXPORTER_OTLP_*` variable above also has `OTEL_EXPORTER_OTLP_TRACES_
 | `ALLOWED_SERVICE_NAMES` | **required** | Regular expression the whole `service.name` of a resource must match; a resource that does not, or has none, is dropped with its spans and records, and counted. `service.name` becomes a stream label downstream, so a client inventing names costs cardinality: `.*` admits any, explicitly |
 | `MAX_FUTURE_SKEW` | `5m` | A timestamp further ahead than this is set to the collector's now |
 | `MAX_PAST_AGE` | `48h` | A span started, or a log record timestamped, longer ago than this is dropped and counted (a backend's ingestion window). A span with no start is dropped; a record with no timestamp is kept |
-| `MAX_CLIENT_CLOCK_OFFSET` | `168h` | A request whose `x-client-time` header (the client's clock, Unix nanoseconds) is within this of the collector's clock, either way, has every span and log record timestamp shifted by the difference, recorded on each as `clock.offset_ms`. Further off, the header is ignored and counted. `0s` corrects nothing |
+| `MAX_CLIENT_CLOCK_OFFSET` | `168h` | A request whose `x-client-time` header (the client's clock, Unix nanoseconds) is within this of the collector's clock, either way, has every span and log record timestamp shifted by the difference, recorded on each as `clock.offset_ms`. Further off, the header is ignored and counted. `0s` corrects nothing: every request carrying the header is then counted as `out_of_bounds` |
 
 ## Client metrics (a separate pipeline, never carrying identity)
 

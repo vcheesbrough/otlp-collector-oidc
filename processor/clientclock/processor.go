@@ -22,7 +22,8 @@ const Header = "x-client-time"
 // OffsetAttribute is the span and log record attribute that records the
 // shift applied, in milliseconds: positive when the client's clock was
 // behind the collector's. It is the collector's alone: a value the client
-// sent under it is removed whether or not the request is corrected.
+// sent under it is removed, from the resource, the scope, the span or record
+// and a span's events, whether or not the request is corrected.
 const OffsetAttribute = "clock.offset_ms"
 
 // corrector shifts the timestamps of one request by the offset between the
@@ -51,7 +52,9 @@ func (c *corrector) offset(ctx context.Context) (time.Duration, outcome) {
 	}
 	// Both operands are positive int64s, so the difference cannot overflow.
 	offset := time.Duration(c.now().UnixNano() - clientNanos)
-	if offset.Abs() > c.maxOffset {
+	// A zero bound corrects nothing, not even a clock that agrees to the
+	// nanosecond: the request is counted as beyond it.
+	if c.maxOffset == 0 || offset.Abs() > c.maxOffset {
 		return 0, outcomeOutOfBounds
 	}
 	return offset, outcomeCorrected
@@ -71,17 +74,22 @@ func (c *corrector) processTraces(ctx context.Context, td ptrace.Traces) (ptrace
 	offset, o := c.offset(ctx)
 	c.count(ctx, signalTraces, o)
 	for _, rs := range td.ResourceSpans().All() {
+		rs.Resource().Attributes().Remove(OffsetAttribute)
 		for _, ss := range rs.ScopeSpans().All() {
+			ss.Scope().Attributes().Remove(OffsetAttribute)
 			for _, span := range ss.Spans().All() {
+				for _, event := range span.Events().All() {
+					event.Attributes().Remove(OffsetAttribute)
+					if o == outcomeCorrected {
+						event.SetTimestamp(shift(event.Timestamp(), offset))
+					}
+				}
 				if o != outcomeCorrected {
 					span.Attributes().Remove(OffsetAttribute)
 					continue
 				}
 				span.SetStartTimestamp(shift(span.StartTimestamp(), offset))
 				span.SetEndTimestamp(shift(span.EndTimestamp(), offset))
-				for _, event := range span.Events().All() {
-					event.SetTimestamp(shift(event.Timestamp(), offset))
-				}
 				span.Attributes().PutInt(OffsetAttribute, offset.Milliseconds())
 			}
 		}
@@ -95,7 +103,9 @@ func (c *corrector) processLogs(ctx context.Context, ld plog.Logs) (plog.Logs, e
 	offset, o := c.offset(ctx)
 	c.count(ctx, signalLogs, o)
 	for _, rl := range ld.ResourceLogs().All() {
+		rl.Resource().Attributes().Remove(OffsetAttribute)
 		for _, sl := range rl.ScopeLogs().All() {
+			sl.Scope().Attributes().Remove(OffsetAttribute)
 			for _, record := range sl.LogRecords().All() {
 				if o != outcomeCorrected {
 					record.Attributes().Remove(OffsetAttribute)

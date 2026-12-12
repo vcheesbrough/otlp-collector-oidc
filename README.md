@@ -86,7 +86,8 @@ current time as Unix nanoseconds in decimal, set afresh on each attempt. When th
 within `MAX_CLIENT_CLOCK_OFFSET` (default `168h`) of the collector's clock, every span
 and log record timestamp in the request is shifted by the difference before the bounds
 above judge it, and each span and record carries the shift as `clock.offset_ms`
-(milliseconds, positive when the device was behind). A request without the header, or
+(milliseconds, positive when the device was behind; a client's own value under that
+key is removed). A request without the header, or
 with one that is malformed or further off, is forwarded with its timestamps as sent
 and counted. Metric timestamps are not corrected. Browsers on another origin may send
 the header: `CORS_ALLOWED_ORIGINS` allows it.

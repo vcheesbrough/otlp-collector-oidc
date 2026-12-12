@@ -264,7 +264,8 @@ adjustment, so the correction happens here (the pattern of Sentry Relay's `sent_
 - **The shift is recorded** on each span and record as `clock.offset_ms`, an integer
   of milliseconds, positive when the device was behind. Tempo and Loki keep no raw
   values, so this is the only record of a correction. It is the collector's
-  attribute: whatever a client sent under that key is removed, corrected or not.
+  attribute: whatever a client sent under that key — on the resource, the scope,
+  the span or record, or a span event — is removed, corrected or not.
 - **Bounded, and ignored beyond the bound.** An offset larger than `max_offset`
   (`MAX_CLIENT_CLOCK_OFFSET`, default `168h`) either way leaves the request's
   timestamps as sent. So does no header, and a header that is not exactly one
@@ -272,7 +273,7 @@ adjustment, so the correction happens here (the pattern of Sentry Relay's `sent_
   boundary: the correction runs before the payload bounds (§5), so a corrected
   timestamp is confined to the same window an uncorrected one is, and the header
   gives a client no placement in time it could not already claim. `0s` corrects
-  nothing.
+  nothing: every request carrying the header is then counted `out_of_bounds`.
 - **Accuracy.** The estimate is one-way: it includes the request's time in transit
   and the few milliseconds before the processor runs, so it shifts late by that much,
   never early. It cannot do the causality clamp a round-trip estimator on the client
@@ -425,7 +426,7 @@ without it, naming the variable.
 | `ALLOWED_SERVICE_NAMES` | **required** | Regex; records whose resource `service.name` does not match are dropped and counted. `service.name` becomes a stream label downstream, so a client inventing names is a cardinality cost — a deployer who wants any name says so explicitly with `.*` |
 | `MAX_FUTURE_SKEW` | `5m` | Timestamps further ahead are clamped to now |
 | `MAX_PAST_AGE` | `48h` | Spans and log records older than this are dropped and counted (backend ingestion windows); a record with no timestamp is kept |
-| `MAX_CLIENT_CLOCK_OFFSET` | `168h` | A request whose `x-client-time` header is within this of the collector's clock, either way, has every span and log record timestamp shifted by the difference, before the two bounds above, and recorded as `clock.offset_ms`; further off, the header is ignored and counted. `0s` corrects nothing (§4.3) |
+| `MAX_CLIENT_CLOCK_OFFSET` | `168h` | A request whose `x-client-time` header is within this of the collector's clock, either way, has every span and log record timestamp shifted by the difference, before the two bounds above, and recorded as `clock.offset_ms`; further off, the header is ignored and counted. `0s` corrects nothing, counting every request that carries the header as `out_of_bounds` (§4.3) |
 
 **Metrics (separate pipeline, never carries identity)**
 
@@ -590,7 +591,10 @@ and one for `/opentelemetry.proto.collector` (never stripped); rate limiting on 
   malformed one (not a number, empty, a fraction, negative, zero, too large, sent
   twice) and one beyond `MAX_CLIENT_CLOCK_OFFSET` (milliseconds among them) each
   leave every timestamp exactly as sent and are counted under their outcome; a
-  client's own `clock.offset_ms` never arrives; metric datapoints are not moved;
+  client's own `clock.offset_ms` never arrives, from any level; a request of
+  several resources, scopes, spans and records moves as one, by one offset; with
+  `MAX_CLIENT_CLOCK_OFFSET=0s` a stated time is ignored and counted
+  `out_of_bounds` (`TestClientClockOff`); metric datapoints are not moved;
   with nothing configured a device three days behind is corrected; a CORS
   preflight may ask for the header.
 - **Image:** metadata and health checks; `docker run` with nothing mounted → 401 over

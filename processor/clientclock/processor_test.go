@@ -1,12 +1,15 @@
 package clientclock
 
 import (
+	"context"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/client"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
 
@@ -58,4 +61,29 @@ func TestConfigValidate(t *testing.T) {
 		require.ErrorIs(t, cfg.Validate(), tc.wantErr, "%s: max_offset %v", tc.name, tc.maxOffset)
 	}
 	require.NoError(t, createDefaultConfig().(*Config).Validate())
+}
+
+// TestZeroBoundCorrectsNothing is a unit test because a stated time equal to
+// the collector's clock to the nanosecond cannot be sent from outside: a
+// request always spends time in transit. With a fake clock it can, and a
+// zero bound must refuse even that; any other bound corrects it by nothing.
+func TestZeroBoundCorrectsNothing(t *testing.T) {
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	ctx := client.NewContext(context.Background(), client.Info{
+		Metadata: client.NewMetadata(map[string][]string{Header: {strconv.FormatInt(now.UnixNano(), 10)}}),
+	})
+	cases := []struct {
+		name      string
+		maxOffset time.Duration
+		want      outcome
+	}{
+		{name: "a zero bound", maxOffset: 0, want: outcomeOutOfBounds},
+		{name: "the smallest bound", maxOffset: 1, want: outcomeCorrected},
+	}
+	for _, tc := range cases {
+		c := &corrector{maxOffset: tc.maxOffset, now: func() time.Time { return now }}
+		offset, got := c.offset(ctx)
+		assert.Equal(t, tc.want, got, "%s: outcome %s, want %s", tc.name, got, tc.want)
+		assert.Zero(t, offset, "%s: offset", tc.name)
+	}
 }

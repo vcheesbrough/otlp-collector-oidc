@@ -18,7 +18,8 @@ type Config struct {
 	// MaxOffset is the largest difference, either way, between the client's
 	// stated time and the collector's that is corrected. Beyond it the
 	// header is ignored and the request counted as out_of_bounds. Zero
-	// corrects nothing.
+	// corrects nothing: every request carrying the header is then counted
+	// as out_of_bounds.
 	MaxOffset time.Duration `mapstructure:"max_offset"`
 
 	// prevent unkeyed literal initialization

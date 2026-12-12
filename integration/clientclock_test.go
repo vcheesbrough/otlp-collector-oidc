@@ -59,13 +59,17 @@ func deviceTimesAt(now time.Time) deviceTimes {
 }
 
 // clockTraces is one span at d's times. It carries a clock.offset_ms of the
-// client's own, which must never arrive.
+// client's own on the resource, the scope, the span and its event, none of
+// which may arrive.
 func clockTraces(marker string, d deviceTimes) ptraceotlp.ExportRequest {
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
 	rs.Resource().Attributes().PutStr("service.name", "integration")
 	rs.Resource().Attributes().PutStr(harness.MarkerKey, marker)
-	span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	rs.Resource().Attributes().PutInt(offsetAttribute, 1)
+	ss := rs.ScopeSpans().AppendEmpty()
+	ss.Scope().Attributes().PutInt(offsetAttribute, 1)
+	span := ss.Spans().AppendEmpty()
 	span.SetName("skewed")
 	span.SetTraceID(pcommon.TraceID{7, 7, 7})
 	span.SetSpanID(pcommon.SpanID{7, 7})
@@ -75,6 +79,7 @@ func clockTraces(marker string, d deviceTimes) ptraceotlp.ExportRequest {
 	event := span.Events().AppendEmpty()
 	event.SetName("inside")
 	event.SetTimestamp(pcommon.NewTimestampFromTime(d.event))
+	event.Attributes().PutInt(offsetAttribute, 1)
 	return ptraceotlp.NewExportRequestFromTraces(td)
 }
 
@@ -85,7 +90,10 @@ func clockLogs(marker string, d deviceTimes) plogotlp.ExportRequest {
 	rl := ld.ResourceLogs().AppendEmpty()
 	rl.Resource().Attributes().PutStr("service.name", "integration")
 	rl.Resource().Attributes().PutStr(harness.MarkerKey, marker)
-	lr := rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+	rl.Resource().Attributes().PutInt(offsetAttribute, 1)
+	sl := rl.ScopeLogs().AppendEmpty()
+	sl.Scope().Attributes().PutInt(offsetAttribute, 1)
+	lr := sl.LogRecords().AppendEmpty()
 	lr.Body().SetStr("skewed")
 	lr.SetTimestamp(pcommon.NewTimestampFromTime(d.logged))
 	lr.SetObservedTimestamp(pcommon.NewTimestampFromTime(d.observed))
@@ -113,6 +121,18 @@ func awaitClockArrival(t *testing.T, sink *harness.Sink, marker string) clockArr
 	span := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
 	lr := ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
 	require.Equal(t, 1, span.Events().Len(), "the span's event")
+	// Above the span and record, and on the event, the key is never the
+	// collector's: whatever is there is the client's forgery.
+	for level, attrs := range map[string]pcommon.Map{
+		"the traces resource": td.ResourceSpans().At(0).Resource().Attributes(),
+		"the traces scope":    td.ResourceSpans().At(0).ScopeSpans().At(0).Scope().Attributes(),
+		"the span event":      span.Events().At(0).Attributes(),
+		"the logs resource":   ld.ResourceLogs().At(0).Resource().Attributes(),
+		"the logs scope":      ld.ResourceLogs().At(0).ScopeLogs().At(0).Scope().Attributes(),
+	} {
+		_, forged := attrs.Get(offsetAttribute)
+		assert.False(t, forged, "the client's %s arrived on %s: %v", offsetAttribute, level, attrs.AsRaw())
+	}
 	return clockArrival{
 		deviceTimes: deviceTimes{
 			start:    span.StartTimestamp().AsTime(),
@@ -305,6 +325,8 @@ func TestClientClock(t *testing.T) {
 		})
 	}
 
+	t.Run("many items", manyScenarios(env, sink))
+
 	// Metrics are not corrected: the chain has no clientclock, so a
 	// datapoint keeps its time and no metrics request is counted.
 	for _, p := range protocols {
@@ -320,6 +342,229 @@ func TestClientClock(t *testing.T) {
 			assert.Zero(t, scrape(t, env.collector).Sum(clockRequests, map[string]string{"signal": "metrics"}))
 		})
 	}
+}
+
+// A request of several resources, scopes and items: the first resource holds
+// two scopes, the first of them a parent and its child, so every level has a
+// second member a correction could miss. Each item is named for where it
+// sits and stamped a different time; each forges clock.offset_ms.
+var manyItems = []struct {
+	name            string
+	resource, scope int
+	// startsBefore and lasts place the item by the device's clock.
+	startsBefore, lasts time.Duration
+}{
+	{name: "parent", resource: 0, scope: 0, startsBefore: 4 * time.Second, lasts: 3 * time.Second},
+	{name: "child", resource: 0, scope: 0, startsBefore: 3500 * time.Millisecond, lasts: time.Second},
+	{name: "second scope", resource: 0, scope: 1, startsBefore: 2 * time.Second, lasts: 500 * time.Millisecond},
+	{name: "second resource", resource: 1, scope: 0, startsBefore: time.Second, lasts: 250 * time.Millisecond},
+}
+
+// itemTimes is one item's start and end; a record's time and observed time.
+type itemTimes struct{ start, end time.Time }
+
+// manyRequests builds manyItems as one traces request and one logs request
+// stamped by a device whose clock reads deviceNow, and returns what each
+// item was stamped.
+func manyRequests(marker string, deviceNow time.Time) (ptraceotlp.ExportRequest, plogotlp.ExportRequest, map[string]itemTimes) {
+	td, ld := ptrace.NewTraces(), plog.NewLogs()
+	sent := map[string]itemTimes{}
+	for i, it := range manyItems {
+		for td.ResourceSpans().Len() <= it.resource {
+			for _, r := range []pcommon.Resource{td.ResourceSpans().AppendEmpty().Resource(), ld.ResourceLogs().AppendEmpty().Resource()} {
+				r.Attributes().PutStr("service.name", "integration")
+				r.Attributes().PutStr(harness.MarkerKey, marker)
+				r.Attributes().PutInt(offsetAttribute, 1)
+			}
+		}
+		rs, rl := td.ResourceSpans().At(it.resource), ld.ResourceLogs().At(it.resource)
+		for rs.ScopeSpans().Len() <= it.scope {
+			rs.ScopeSpans().AppendEmpty().Scope().Attributes().PutInt(offsetAttribute, 1)
+			rl.ScopeLogs().AppendEmpty().Scope().Attributes().PutInt(offsetAttribute, 1)
+		}
+		times := itemTimes{start: deviceNow.Add(-it.startsBefore), end: deviceNow.Add(-it.startsBefore + it.lasts)}
+		sent[it.name] = times
+
+		span := rs.ScopeSpans().At(it.scope).Spans().AppendEmpty()
+		span.SetName(it.name)
+		span.SetTraceID(pcommon.TraceID{8, 8, 8})
+		span.SetSpanID(pcommon.SpanID{8, byte(i + 1)})
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(times.start))
+		span.SetEndTimestamp(pcommon.NewTimestampFromTime(times.end))
+		span.Attributes().PutInt(offsetAttribute, 1)
+
+		lr := rl.ScopeLogs().At(it.scope).LogRecords().AppendEmpty()
+		lr.Body().SetStr(it.name)
+		lr.SetTimestamp(pcommon.NewTimestampFromTime(times.start))
+		lr.SetObservedTimestamp(pcommon.NewTimestampFromTime(times.end))
+		lr.Attributes().PutInt(offsetAttribute, 1)
+	}
+	return ptraceotlp.NewExportRequestFromTraces(td), plogotlp.NewExportRequestFromLogs(ld), sent
+}
+
+// manyArrival is one item of manyItems as the sink received it.
+type manyArrival struct {
+	itemTimes
+	attrs pcommon.Map
+}
+
+// manyArrived collects every span and record under marker, by name, and
+// fails on a client's clock.offset_ms at any resource or scope.
+func manyArrived(t *testing.T, sink *harness.Sink, marker string) (spans, records map[string]manyArrival) {
+	t.Helper()
+	unforged := func(level string, attrs pcommon.Map) {
+		_, forged := attrs.Get(offsetAttribute)
+		assert.False(t, forged, "the client's %s arrived on %s: %v", offsetAttribute, level, attrs.AsRaw())
+	}
+	marked := func(r pcommon.Resource) bool {
+		v, ok := r.Attributes().Get(harness.MarkerKey)
+		return ok && v.Str() == marker
+	}
+	collect := func() {
+		spans, records = map[string]manyArrival{}, map[string]manyArrival{}
+		r := sink.Received()
+		for _, td := range r.Traces {
+			for _, rs := range td.ResourceSpans().All() {
+				if !marked(rs.Resource()) {
+					continue
+				}
+				for _, ss := range rs.ScopeSpans().All() {
+					for _, span := range ss.Spans().All() {
+						spans[span.Name()] = manyArrival{
+							itemTimes: itemTimes{start: span.StartTimestamp().AsTime(), end: span.EndTimestamp().AsTime()},
+							attrs:     span.Attributes(),
+						}
+					}
+				}
+			}
+		}
+		for _, ld := range r.Logs {
+			for _, rl := range ld.ResourceLogs().All() {
+				if !marked(rl.Resource()) {
+					continue
+				}
+				for _, sl := range rl.ScopeLogs().All() {
+					for _, lr := range sl.LogRecords().All() {
+						records[lr.Body().AsString()] = manyArrival{
+							itemTimes: itemTimes{start: lr.Timestamp().AsTime(), end: lr.ObservedTimestamp().AsTime()},
+							attrs:     lr.Attributes(),
+						}
+					}
+				}
+			}
+		}
+	}
+	require.Eventually(t, func() bool {
+		collect()
+		return len(spans) == len(manyItems) && len(records) == len(manyItems)
+	}, eventually, 10*time.Millisecond, "%s: not every span and record arrived", marker)
+
+	r := sink.Received()
+	for _, td := range r.Traces {
+		for _, rs := range td.ResourceSpans().All() {
+			if marked(rs.Resource()) {
+				unforged("a traces resource", rs.Resource().Attributes())
+				for _, ss := range rs.ScopeSpans().All() {
+					unforged("a traces scope", ss.Scope().Attributes())
+				}
+			}
+		}
+	}
+	for _, ld := range r.Logs {
+		for _, rl := range ld.ResourceLogs().All() {
+			if marked(rl.Resource()) {
+				unforged("a logs resource", rl.Resource().Attributes())
+				for _, sl := range rl.ScopeLogs().All() {
+					unforged("a logs scope", sl.Scope().Attributes())
+				}
+			}
+		}
+	}
+	return spans, records
+}
+
+// manyScenarios sends manyItems once corrected and once with no header, over
+// each protocol: a request moves as one, by one offset, or not at all.
+func manyScenarios(env shipped, sink *harness.Sink) func(*testing.T) {
+	return func(t *testing.T) {
+		const skew = -10 * time.Minute
+		for _, p := range protocols {
+			t.Run("corrected/"+p.String(), func(t *testing.T) {
+				marker := "clock/many/corrected/" + p.String()
+				before := time.Now()
+				deviceNow := before.Add(skew)
+				traces, logs, sent := manyRequests(marker, deviceNow)
+				cl := env.clients.withHeader(clientTimeHeader, nanos(deviceNow)...)
+				got := cl.export(t.Context(), t, p, harness.SignalTraces, traces)
+				require.Equal(t, codes.OK, got.code, got.message)
+				got = cl.export(t.Context(), t, p, harness.SignalLogs, logs)
+				require.Equal(t, codes.OK, got.code, got.message)
+				after := time.Now()
+
+				spans, records := manyArrived(t, sink, marker)
+				for kind, arrived := range map[string]map[string]manyArrival{"span": spans, "record": records} {
+					// One request, one offset: every item moved exactly as
+					// far as the first.
+					shift := arrived["parent"].start.Sub(sent["parent"].start)
+					assert.GreaterOrEqual(t, shift, -skew, "the %ss were shifted %v, less than the device's skew", kind, shift)
+					assert.LessOrEqual(t, shift, -skew+after.Sub(before), "the %ss were shifted %v, beyond the skew and the transit", kind, shift)
+					for name, was := range sent {
+						now := arrived[name]
+						assert.Equal(t, shift, now.start.Sub(was.start), "%s %q: its first time moved by another offset", kind, name)
+						assert.Equal(t, shift, now.end.Sub(was.end), "%s %q: its second time moved by another offset", kind, name)
+						offset, ok := now.attrs.Get(offsetAttribute)
+						require.True(t, ok, "%s %q carries no %s", kind, name, offsetAttribute)
+						assert.Equal(t, shift.Milliseconds(), offset.Int(), "%s %q: %s", kind, name, offsetAttribute)
+					}
+					assert.Equal(t, sent["child"].start.Sub(sent["parent"].start), arrived["child"].start.Sub(arrived["parent"].start),
+						"the child %s starts as long after its parent as it was sent", kind)
+				}
+			})
+
+			t.Run("untouched/"+p.String(), func(t *testing.T) {
+				marker := "clock/many/untouched/" + p.String()
+				traces, logs, sent := manyRequests(marker, time.Now())
+				got := env.clients.export(t.Context(), t, p, harness.SignalTraces, traces)
+				require.Equal(t, codes.OK, got.code, got.message)
+				got = env.clients.export(t.Context(), t, p, harness.SignalLogs, logs)
+				require.Equal(t, codes.OK, got.code, got.message)
+
+				spans, records := manyArrived(t, sink, marker)
+				for kind, arrived := range map[string]map[string]manyArrival{"span": spans, "record": records} {
+					for name, was := range sent {
+						now := arrived[name]
+						assert.Equal(t, was.start.UnixNano(), now.start.UnixNano(), "%s %q: its first time was moved", kind, name)
+						assert.Equal(t, was.end.UnixNano(), now.end.UnixNano(), "%s %q: its second time was moved", kind, name)
+						_, forged := now.attrs.Get(offsetAttribute)
+						assert.False(t, forged, "uncorrected %s %q carries %s: %v", kind, name, offsetAttribute, now.attrs.AsRaw())
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestClientClockOff switches the correction off with
+// MAX_CLIENT_CLOCK_OFFSET=0s: a stated time, however close, is ignored, and
+// the request counted out_of_bounds, there being no outcome of its own.
+func TestClientClockOff(t *testing.T) {
+	t.Parallel()
+	sink := harness.NewSink(t)
+	env := startShippedWith(t, sink, map[string]string{"MAX_CLIENT_CLOCK_OFFSET": "0s"}, nil)
+	for _, p := range protocols {
+		for name, stated := range map[string]time.Duration{"10 minutes behind": -10 * time.Minute, "the collector's own time": 0} {
+			t.Run(name+"/"+p.String(), func(t *testing.T) {
+				marker := "clock/off/" + name + "/" + p.String()
+				beforeTraces, beforeLogs := clockCounts(t, env, "out_of_bounds")
+				now := time.Now()
+				sent := exportSkewed(t, env.clients, p, marker, now, nanos(now.Add(stated)))
+				assertUntouched(t, sent, awaitClockArrival(t, sink, marker))
+				awaitClockCounted(t, env, "out_of_bounds", beforeTraces, beforeLogs)
+			})
+		}
+	}
+	corrected, _ := clockCounts(t, env, "corrected")
+	assert.Zero(t, corrected, "a switched-off correction corrected a request")
 }
 
 // clientClockDefaults is the shipped shape's half of TestClientClock: with

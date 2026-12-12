@@ -69,12 +69,14 @@ correction runs before those bounds, so corrected data is confined to exactly th
 same window. The bound on the offset is therefore a sanity limit, not the trust
 boundary, and its default can be generous: `168h`, above the default `MAX_PAST_AGE`
 of `48h`, because a device slow enough to have its data dropped as too old is the
-case the correction exists for. `0s` turns the correction off.
+case the correction exists for. `0s` turns the correction off; a request carrying
+the header is then counted `out_of_bounds`, there being no fifth outcome for it.
 
 ## Consequences
 
-- `clock.offset_ms` is the collector's attribute: whatever a client sends under it is
-  removed, corrected or not, so the only record of a correction cannot be forged.
+- `clock.offset_ms` is the collector's attribute: whatever a client sends under it —
+  on the resource, the scope, the span or record, or a span event — is removed,
+  corrected or not, so the only record of a correction cannot be forged.
 - The estimate is one-way. It includes the request's time in transit, so it shifts
   late by that much and never early; it cannot do the causality clamp a round-trip
   estimator on the client could. Tens of milliseconds, against the minutes it removes.
