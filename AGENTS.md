@@ -221,6 +221,8 @@ digest, and the image's `url` label points at that release. Iteration 16 (`0.16.
 moves batching from the deprecated `batch` processor to each exporter's
 `sending_queue::batch`; the queue is sized in items (`UPSTREAM_QUEUE_SIZE`, default
 100000, at least 16384), and a full queue now answers the client `503` / `Unavailable`.
+Iteration 17 (`0.17.0`) logs each JWKS key the collector ignores (private,
+`use: enc`, or unparseable) once, by `kid` and reason (`docs/token-profile.md`).
 Iteration 18 (`0.18.0`) is release tooling: `make versions-check` proves every pin
 belongs to `go.mod`'s collector release from what each pin requires, and every tag
 lookup orders by semver precedence, a pre-release below its release.
