@@ -98,7 +98,7 @@ processors:
       - "keep_keys(scope.attributes, [])"
       - "keep_keys(metric.metadata, [])"
       - "set(datapoint.exemplars, nil)"
-  deltatocumulative:
+  delta_to_cumulative:
     max_streams: 500
     max_stale: "1m0s"
 
@@ -172,5 +172,5 @@ service:
       exporters: [otlp_grpc]
     metrics:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/metrics, transform/metrics, deltatocumulative]
+      processors: [memory_limiter, filter/metrics, transform/metrics, delta_to_cumulative]
       exporters: [otlp_grpc]

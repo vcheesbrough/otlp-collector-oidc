@@ -82,7 +82,7 @@ processors:
       - key: "k$${y}"
         value: "v\"$${z}"
         action: upsert
-  deltatocumulative:
+  delta_to_cumulative:
     max_streams: 2000
     max_stale: "10m0s"
 
@@ -156,5 +156,5 @@ service:
       exporters: [otlp_grpc]
     metrics:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/metrics, transform/metrics, resource/metrics, deltatocumulative]
+      processors: [memory_limiter, filter/metrics, transform/metrics, resource/metrics, delta_to_cumulative]
       exporters: [otlp_grpc]

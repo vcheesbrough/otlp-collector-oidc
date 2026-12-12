@@ -9,7 +9,7 @@ Traces and logs: otlpsingleport → memory_limiter → attributes/identity →
 resource/identity → the signal's exporter: otlp_grpc or otlp_http, one per
 distinct upstream configuration (internal/upstream), so signals with the same
 upstream share one. Metrics: otlpsingleport → memory_limiter → filter/metrics →
-transform/metrics → resource/metrics → deltatocumulative, with no identity
+transform/metrics → resource/metrics → delta_to_cumulative, with no identity
 action at all. Each exporter batches in its sending queue, after identity is
 materialised, so batches need no partitioning by token.
 */ -}}
@@ -114,7 +114,7 @@ processors:
         action: upsert
 {{- end }}
 {{- end }}
-  deltatocumulative:
+  delta_to_cumulative:
     max_streams: {{ .Metrics.MaxStreams }}
     max_stale: {{ q .Metrics.DeltaMaxStale }}
 

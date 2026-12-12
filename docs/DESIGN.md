@@ -45,7 +45,7 @@ any client ──► [ consumer's proxy, or TLS here ] ──► otlp-collector-
  bearer JWT                                          ├ oidcclientauth   the authenticator extension
                                                      ├ otlpsingleport   ONE TLS port: gRPC + HTTP /v1/{traces,logs,metrics}
                                                      ├ traces/logs:  memory_limiter · filter · transform · attributes(identity) · resource(identity)
-                                                     ├ metrics:      memory_limiter · filter · transform · resource(static only) · deltatocumulative
+                                                     ├ metrics:      memory_limiter · filter · transform · resource(static only) · delta_to_cumulative
                                                      ├ otlp exporter  (gRPC or HTTP, TLS or plaintext, queue → batch → retry)
                                                      └ its own logs ──► the same logs upstream, as OTLP; own metrics on :8888
 ```
@@ -270,14 +270,14 @@ All stock components, rendered from an embedded template at startup (§6).
 - **Metrics — a separate, stricter chain.** No identity action at all, so `user.*` and
   `session.id` cannot reach a datapoint by construction. As built (`metrics.go`):
   `memory_limiter → filter/metrics → transform/metrics → resource/metrics →
-  deltatocumulative`; `filter` applies `ALLOWED_SERVICE_NAMES` to the resource
+  delta_to_cumulative`; `filter` applies `ALLOWED_SERVICE_NAMES` to the resource
   as the traces and logs chains do, and the metric-name allowlist; `transform` reduces
   the resource to `service.name` / `service.version` and keeps the allowlisted
   datapoint keys less any `user.*`, `session.*`, `enduser.*` key or claim target;
   `resource/metrics` then upserts `CLIENT_RESOURCE_ATTRIBUTES`. A structural test on
   the rendered goldens keeps identity out of the chain. `keep_keys` allowlists
   datapoint attribute keys (`ALLOWED_METRIC_ATTRIBUTE_KEYS`); `filter` allowlists
-  metric names (`ALLOWED_METRIC_NAMES`); `deltatocumulative` has a hard `max_streams`
+  metric names (`ALLOWED_METRIC_NAMES`); `delta_to_cumulative` has a hard `max_streams`
   so a client inventing series exhausts a counter, not the container; the resource is
   reduced to `service.name` / `service.version` and the keys of `resource_attributes`.
   Rejections are counted, so a client build that ships an unregistered metric is
@@ -379,7 +379,7 @@ without it, naming the variable.
 | --- | --- | --- |
 | `ALLOWED_METRIC_NAMES` | *(empty = every client metric dropped)* | Regex allowlist of metric names |
 | `ALLOWED_METRIC_ATTRIBUTE_KEYS` | *(empty = every datapoint attribute stripped)* | Comma-separated allowlist of label keys |
-| `MAX_METRIC_STREAMS` | `2000` | `deltatocumulative` hard cap; the excess is dropped, not stored |
+| `MAX_METRIC_STREAMS` | `2000` | `delta_to_cumulative` hard cap; the excess is dropped, not stored |
 | `DELTA_MAX_STALE` | `10m` | Forget a stream not seen for this long |
 
 **Resources and batching**
@@ -579,11 +579,19 @@ suite, so a version bump re-proves them):
   space-delimited string and `preferred_username`, `email` and `name` from the
   `profile` / `email` scopes; the `hashed_user_id` `sub` is unchanged by a rename, a
   validity change and a signing-key change.
-- `deltatocumulative` converts delta sums, histograms and exponential histograms to
+- `delta_to_cumulative` converts delta sums, histograms and exponential histograms to
   cumulative, and passes cumulative input through (`TestMetrics`). It sweeps stale
   streams once a minute, so a stream is forgotten within `DELTA_MAX_STALE` plus a
   minute; a datapoint of a stream beyond `max_streams` is dropped and counted as
   `otelcol_deltatocumulative_datapoints{error="limit"}` (`TestMetricsStreamCap`).
+- `deltatocumulative` is a deprecated alias of the processor's type,
+  `delta_to_cumulative`, from collector v0.167.0, and naming a component by a
+  deprecated alias logs a warning at startup that the own-logs export carries
+  upstream. The shipped pipeline names it `delta_to_cumulative` (iteration 19), and
+  startup carries no deprecated-alias warning (`defaultLogs`). The rename changes
+  only the component id: the processor's own metrics keep their
+  `otelcol_deltatocumulative_*` names, and nothing the dashboard, alerts or runbook
+  query selects a `processor` label.
 - OTTL time arithmetic works on the pinned version: `span.start_time < Now() -
   Duration("48h")` and `set(span.start_time, Now()) where span.start_time > Now() +
   Duration("5m")` (and the `log.time` forms) drop and clamp as written, proven end to
@@ -620,9 +628,6 @@ suite, so a version bump re-proves them):
   (`TestUpstreamQueueHealthy`); a queue of one batch refuses there, since the batch
   being sent keeps its places while the next fills.
 
-**Open:** the `deltatocumulative` processor's type is a deprecated alias of
-`delta_to_cumulative` from collector v0.167.0 and logs one warning at startup;
-renaming it in the shipped pipeline is card #708. Nothing else is open as of
-iteration 12's sign-off. The validated-token cache (ADR-0001's performance lever)
-is post-MVP work, taken up only once measured.
+**Open:** nothing, as of iteration 19. The validated-token cache (ADR-0001's
+performance lever) is post-MVP work, taken up only once measured.
 
