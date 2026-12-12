@@ -316,6 +316,21 @@ func TestKeys(t *testing.T) {
 		assert.Equal(t, int64(0), iss.JWKSFetches()-fetches, "unknown kids right after a refresh fetch nothing")
 	})
 
+	// go-jose refuses to parse an RSA JWK over 4096 bits (GO-2026-6810), so
+	// such a key is never in the cache: its tokens name an unknown kid, and
+	// the rest of the JWKS keeps working.
+	t.Run("an RSA key over 4096 bits is ignored", func(t *testing.T) {
+		env := startShipped(t, nil)
+		iss := env.issuer
+		oversized := iss.SignOversized(t, iss.Claims())
+		for _, p := range protocols {
+			got := env.clients.present(t, p, bearer(oversized), "keys/oversized/"+p.String())
+			require.Equal(t, "invalid token: unknown kid", got.message)
+			got = env.clients.present(t, p, bearer(iss.Sign(t, jose.RS256, iss.Claims())), "keys/beside-oversized/"+p.String())
+			assert.Equal(t, codes.OK, got.code, "a key beside an oversized one stopped working: %s", got.message)
+		}
+	})
+
 	t.Run("rotation out", func(t *testing.T) {
 		env := startShipped(t, map[string]string{"OIDC_JWKS_REFRESH": "200ms"})
 		iss := env.issuer

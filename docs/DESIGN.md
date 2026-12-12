@@ -521,7 +521,7 @@ and one for `/opentelemetry.proto.collector` (never stripped); rate limiting on 
 
 ## 10. Questions verified while building
 
-**Resolved** (collector v0.161.0, grpc-go v1.83.2, Go 1.27; proven by the integration
+**Resolved** (collector v0.167.0, grpc-go v1.85.0, Go 1.27; proven by the integration
 suite, so a version bump re-proves them):
 
 - `grpc.Server.ServeHTTP` inside the `confighttp` server serves unary `Export` for
@@ -569,7 +569,7 @@ suite, so a version bump re-proves them):
   `ALLOWED_SERVICE_NAMES` (`^(?:…)$`), and guards it with `IsString` so a non-string
   `service.name` is dropped rather than an evaluation error.
 - The `attributes` processor skips an upsert whose `from_context` key is absent
-  (`coreinternal/attraction`, v0.161.0), so an optional claim needs no empty default;
+  (`coreinternal/attraction`, v0.167.0), so an optional claim needs no empty default;
   a delete before each upsert removes a client's forged value.
 - The collector supports an OTLP exporter under `service::telemetry::logs::processors`
   (file format 0.3). Its export failures go to the SDK's error handler, which the
@@ -585,6 +585,9 @@ suite, so a version bump re-proves them):
   keeps them for its `${env:...}`. With no trace processors, the collector emits no
   self-traces and reads no trace exporter variables.
 
-**Open:** none as of iteration 12's sign-off. The validated-token cache (ADR-0001's performance lever)
+**Open:** the `batch` processor is deprecated from collector v0.167.0 (iteration 14)
+and logs one warning per pipeline at startup; the pipelines are unchanged, and moving
+the batching to the exporters is card #705. Nothing else is open as of iteration 12's
+sign-off. The validated-token cache (ADR-0001's performance lever)
 is post-MVP work, taken up only once measured.
 

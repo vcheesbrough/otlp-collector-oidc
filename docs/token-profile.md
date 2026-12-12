@@ -46,8 +46,8 @@ minutes); a failed re-read keeps the cached keys.
   next scheduled re-read: within `OIDC_JWKS_REFRESH`. That is the longest a revoked
   signing key keeps working.
 
-Keys marked `"use": "enc"`, private keys and key types the collector does not know
-are ignored.
+Keys marked `"use": "enc"`, private keys, RSA keys over 4096 bits and key types the
+collector does not know are ignored.
 
 ## Rules
 

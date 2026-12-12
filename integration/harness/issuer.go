@@ -176,6 +176,24 @@ func (i *Issuer) SignUnpublished(t *testing.T, claims Claims) string {
 	return sign(t, jose.RS256, i.newRSA(t), claims)
 }
 
+// OversizedRSABits is an RSA modulus size past the 4096 bits the collector
+// accepts in a JWKS.
+const OversizedRSABits = 4352
+
+// SignOversized publishes an RSA key of OversizedRSABits alongside the
+// others and signs claims with it, as a provider with an outsized signing
+// key does.
+func (i *Issuer) SignOversized(t *testing.T, claims Claims) string {
+	t.Helper()
+	private, err := rsa.GenerateKey(rand.Reader, OversizedRSABits)
+	require.NoError(t, err)
+	key := signingKey{kid: i.kid("rsa-oversized"), private: private}
+	i.mu.Lock()
+	i.published = append(i.published, key.public())
+	i.mu.Unlock()
+	return sign(t, jose.RS256, key, claims)
+}
+
 // SignHMACConfused signs claims with HS256, keyed by the issuer's published
 // RSA public key and naming its kid: the algorithm-confusion attack a
 // verifier that trusts alg would accept.

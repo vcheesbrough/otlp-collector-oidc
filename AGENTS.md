@@ -202,7 +202,11 @@ DESIGN §10 has nothing open — but the maintainer chose not to cut `1.0.0` the
 remains a later, deliberate step (push `v1.0.0` on a released commit, see
 "Versioning"). Iteration 13 (`0.13.0`) completes the image's OCI labels (`created` from the
 commit time, `base.name`) and annotates the release's multi-arch index with them,
-which `scripts/oci-labels-check.sh` keeps equal to the Dockerfile's.
+which `scripts/oci-labels-check.sh` keeps equal to the Dockerfile's. Iteration 14
+(`0.14.0`) clears `govulncheck`: Go 1.27.5, the collector line v0.167.0 / v1.73.0
+(`transformprocessor` is v1.6.0 on it), `otel` v1.48.0 and go-jose v4.1.8, which
+ignores RSA keys over 4096 bits in a JWKS (`docs/token-profile.md`). That line
+deprecates the `batch` processor, which warns at startup until card #705 replaces it.
 
 History: iteration 1 (`0.1.0`) delivers the module, the single-port receiver, the shipped
 pipeline for traces and logs, the image, CI with its test report and badges, and the
