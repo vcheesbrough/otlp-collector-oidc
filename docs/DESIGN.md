@@ -44,9 +44,9 @@ and overrides it for one error only, not-ready → **503** (§3.3). Second,
 any client ──► [ consumer's proxy, or TLS here ] ──► otlp-collector-oidc ──► any OTLP endpoint
  bearer JWT                                          ├ oidcclientauth   the authenticator extension
                                                      ├ otlpsingleport   ONE TLS port: gRPC + HTTP /v1/{traces,logs,metrics}
-                                                     ├ traces/logs:  memory_limiter · filter · transform · attributes(identity) · resource(identity) · batch
-                                                     ├ metrics:      memory_limiter · filter · transform · resource(static only) · deltatocumulative · batch
-                                                     ├ otlp exporter  (gRPC or HTTP, TLS or plaintext, queue + retry)
+                                                     ├ traces/logs:  memory_limiter · filter · transform · attributes(identity) · resource(identity)
+                                                     ├ metrics:      memory_limiter · filter · transform · resource(static only) · deltatocumulative
+                                                     ├ otlp exporter  (gRPC or HTTP, TLS or plaintext, queue → batch → retry)
                                                      └ its own logs ──► the same logs upstream, as OTLP; own metrics on :8888
 ```
 
@@ -148,9 +148,10 @@ Built only on public collector and `pdata` APIs; not a fork of the stock receive
   client as `400` / `InvalidArgument`, a retryable `Unavailable` as `503` /
   `Unavailable` with the upstream's `RetryInfo` passed through as `Retry-After` — a
   permanent error with no status is the collector's own fault (`500` / `Internal`),
-  and anything else is `503` / `Unavailable`. The shipped pipeline batches and queues,
-  so in it the client sees only the receiver's own answers; an upstream's answer
-  reaches the client only in a pipeline with neither.
+  and anything else is `503` / `Unavailable`. The shipped pipeline queues in front of
+  the exporter, so in it the client sees the receiver's own answers and the queue's —
+  a full queue is `503` / `Unavailable`, retryable — but never the upstream's, which
+  reaches the client only in a pipeline with no queue.
 - **One cap, both protocols.** `max_request_body_size` bounds the decompressed body
   (`413` over HTTP — the stock receiver answers `400`). Over gRPC, confighttp's cap
   also counts the 5-byte frame header of the raw stream, so the gRPC server's
@@ -268,7 +269,7 @@ All stock components, rendered from an embedded template at startup (§6).
 - **Metrics — a separate, stricter chain.** No identity action at all, so `user.*` and
   `session.id` cannot reach a datapoint by construction. As built (`metrics.go`):
   `memory_limiter → filter/metrics → transform/metrics → resource/metrics →
-  deltatocumulative → batch`; `filter` applies `ALLOWED_SERVICE_NAMES` to the resource
+  deltatocumulative`; `filter` applies `ALLOWED_SERVICE_NAMES` to the resource
   as the traces and logs chains do, and the metric-name allowlist; `transform` reduces
   the resource to `service.name` / `service.version` and keeps the allowlisted
   datapoint keys less any `user.*`, `session.*`, `enduser.*` key or claim target;
@@ -280,13 +281,22 @@ All stock components, rendered from an embedded template at startup (§6).
   reduced to `service.name` / `service.version` and the keys of `resource_attributes`.
   Rejections are counted, so a client build that ships an unregistered metric is
   visible.
-- `memory_limiter` first in every pipeline; identity is materialised from context
-  **before** `batch`, so no `metadata_keys` on the batcher; the OTLP gRPC exporter
-  (`otlp_grpc`; `otlp` is its deprecated alias from collector v0.161) or the OTLP/HTTP
-  one (`otlp_http`), one per distinct upstream configuration (§6.2), each with
+- `memory_limiter` first in every pipeline; the OTLP gRPC exporter (`otlp_grpc`;
+  `otlp` is its deprecated alias from collector v0.161) or the OTLP/HTTP one
+  (`otlp_http`), one per distinct upstream configuration (§6.2), each with
   `sending_queue` and `retry_on_failure`. An exporter serving every signal is plain
   `otlp_grpc`/`otlp_http`; otherwise its name lists the signals it serves
   (`otlp_http/logs`), so ids stay stable as pipelines are added.
+- **Batching is the exporter's**, in its `sending_queue` (the `batch` processor is
+  deprecated from collector v0.167.0): a batch is sent at 8192 items or after
+  `BATCH_TIMEOUT`, whichever comes first, as the processor's was. Identity is
+  materialised from context **before** the exporter, so batches need no partition by
+  metadata and two tokens batched together keep their own. The queue holds client
+  requests before they are batched (`UPSTREAM_QUEUE_SIZE` counts those, not batches),
+  and a request is answered when it enters the queue: OK, or, with the queue full,
+  `503` / `Unavailable`, which the client's SDK retries. Behind the processor a full
+  queue was invisible to the client, who was told OK and lost the data; what the
+  upstream answers later is still not the client's to see (§4.1).
 - `health_check` on `:13133`; own metrics on `:8888`.
 
 ## 6. Configuration
@@ -366,7 +376,7 @@ without it, naming the variable.
 | --- | --- | --- |
 | `MEMORY_LIMIT_MIB` | `64` | `memory_limiter` hard limit |
 | `MEMORY_SPIKE_LIMIT_MIB` | `16` | |
-| `BATCH_TIMEOUT` | `5s` | |
+| `BATCH_TIMEOUT` | `5s` | Longest a record waits in its exporter's batch |
 
 **Upstream — the standard `OTEL_EXPORTER_OTLP_*` variables, SDK semantics**
 
@@ -381,7 +391,7 @@ without it, naming the variable.
 | `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE` / `_CLIENT_KEY` | *(empty)* | mTLS to upstream; set together |
 | `OTEL_EXPORTER_OTLP_INSECURE` | `false` | Plaintext gRPC regardless of scheme (a deviation: the SDK applies it only to a scheme-less endpoint, which is not accepted here). It does not apply to `http/protobuf`, where the scheme alone decides: an inherited base value is ignored there; the signal's own `true` with an `https://` URL, or a base `true` with no gRPC signal, is refused |
 | `UPSTREAM_TLS_INSECURE_SKIP_VERIFY` | `false` | *(no SDK equivalent)* accept an unverifiable upstream certificate |
-| `UPSTREAM_QUEUE_SIZE` | `1000` | *(no SDK equivalent)* export requests held per exporter and pipeline while upstream is unreachable; beyond it, drop and count |
+| `UPSTREAM_QUEUE_SIZE` | `1000` | *(no SDK equivalent)* client export requests held per exporter and pipeline, before batching, while upstream is slow or unreachable; beyond it, refuse as retryable and count |
 | `UPSTREAM_RETRY_MAX_ELAPSED` | `60s` | *(no SDK equivalent)* how long an export is retried before it is dropped and counted; `0s` = no limit. The retry backoff is capped at 30s, or at this when shorter |
 
 **Per-signal overrides, exactly as the SDK spec defines them.** Each
@@ -480,11 +490,11 @@ and one for `/opentelemetry.proto.collector` (never stripped); rate limiting on 
   dispatch (h2 + `application/grpc` → gRPC; `/v1/*` + protobuf/JSON
   → HTTP; other paths 404, methods 405, content types 415); every signal in every
   encoding, gzip and plain; permanent vs retryable upstream errors → `400` / `503`
-  and `InvalidArgument` / `Unavailable`, observed through a pipeline with no batch or
-  queue; the error handler: the not-ready error →
-  `503` with `Retry-After`, every other authenticator error → `401` with its text, a
-  decompressor status passed through unchanged; the auth context is visible inside a
-  gRPC handler; `receiver_accepted_*` / `refused_*` counted.
+  and `InvalidArgument` / `Unavailable`, observed through a pipeline with no queue;
+  the error handler: the not-ready error → `503` with `Retry-After`, every other
+  authenticator error → `401` with its text, a decompressor status passed through
+  unchanged; the auth context is visible inside a gRPC handler;
+  `receiver_accepted_*` / `refused_*` counted.
 - **Renderer:** golden files per environment shape, each `OTEL_EXPORTER_OTLP_*`
   translation, every golden file loaded by the collector's own validation.
 - **Integration** (the built binary as a subprocess, an httptest OIDC issuer,
@@ -585,9 +595,18 @@ suite, so a version bump re-proves them):
   keeps them for its `${env:...}`. With no trace processors, the collector emits no
   self-traces and reads no trace exporter variables.
 
-**Open:** the `batch` processor is deprecated from collector v0.167.0 (iteration 14)
-and logs one warning per pipeline at startup; the pipelines are unchanged, and moving
-the batching to the exporters is card #705. Nothing else is open as of iteration 12's
-sign-off. The validated-token cache (ADR-0001's performance lever)
+- Exporter-level batching (`sending_queue::batch`, iteration 16) replaces the
+  deprecated `batch` processor without its startup warning (`defaultLogs`). The
+  batch window starts at a batch's first item, so exports within `BATCH_TIMEOUT` of
+  it reach the upstream as one request, each keeping its own identity
+  (`TestIdentityBatched`). The client's answers through the queue, over both
+  protocols: OK while the upstream is down and while it refuses permanently
+  (`TestShipped`), `503` / `Unavailable` naming the full queue once
+  `UPSTREAM_QUEUE_SIZE` client requests are held (`TestUpstreamQueueFull`).
+
+**Open:** the `deltatocumulative` processor's type is a deprecated alias of
+`delta_to_cumulative` from collector v0.167.0 and logs one warning at startup;
+renaming it in the shipped pipeline is card #708. Nothing else is open as of
+iteration 12's sign-off. The validated-token cache (ADR-0001's performance lever)
 is post-MVP work, taken up only once measured.
 

@@ -135,7 +135,8 @@ func TestArtefactMetrics(t *testing.T) {
 					msg = harness.Logs("artefacts/down", 1)
 				}
 				got := env.clients.export(t.Context(), t, p, sig, msg)
-				require.Equal(t, codes.OK, got.code, got.message)
+				// Unavailable once the queue is full (TestUpstreamQueueFull).
+				require.Contains(t, []codes.Code{codes.OK, codes.Unavailable}, got.code, got.message)
 			}
 		}
 	}

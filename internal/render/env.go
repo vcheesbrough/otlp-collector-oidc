@@ -117,7 +117,7 @@ func (s MetricSettings) Validate() error {
 type ResourceSettings struct {
 	MemoryLimitMiB      uint32        `env:"MEMORY_LIMIT_MIB"       default:"64"  doc:"'memory_limiter' hard limit"`
 	MemorySpikeLimitMiB uint32        `env:"MEMORY_SPIKE_LIMIT_MIB" default:"16"  doc:"'memory_limiter' spike limit; less than 'MEMORY_LIMIT_MIB'"`
-	BatchTimeout        time.Duration `env:"BATCH_TIMEOUT"          default:"5s"  doc:"Longest a record waits in the batcher"`
+	BatchTimeout        time.Duration `env:"BATCH_TIMEOUT"          default:"5s"  doc:"Longest a record waits in its exporter's batch before it is sent"`
 }
 
 // SelfSettings places the health endpoint and the own-metrics endpoint.

@@ -139,7 +139,8 @@ provider signed by a private CA is trusted by mounting the CA and setting
   `reason` (`no_token`, `invalid_token`, `missing_scope`, `missing_claim`,
   `not_ready`); and, for upstream health, per exporter, `otelcol_exporter_send_failed_*`
   for exports given up after `UPSTREAM_RETRY_MAX_ELAPSED`,
-  `otelcol_exporter_enqueue_failed_*` for exports dropped with the queue full, and
+  `otelcol_exporter_enqueue_failed_*` for exports refused with the queue full
+  (answered `503` / `Unavailable`, so the client retries), and
   `otelcol_exporter_queue_size` against `otelcol_exporter_queue_capacity`
   (`UPSTREAM_QUEUE_SIZE`).
 - **Dashboard, alerts, runbook:** [`dashboards/otlp-collector-oidc.json`](dashboards/otlp-collector-oidc.json)

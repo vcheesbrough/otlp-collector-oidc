@@ -427,8 +427,6 @@ go.opentelemetry.io/collector/pipeline/xpipeline v0.167.0 h1:FmLmM1WRtDSYDUbkx5X
 go.opentelemetry.io/collector/pipeline/xpipeline v0.167.0/go.mod h1:APPnJeIuYeEsaxiySNOl8ICpgsFMRqRNLLuCuTcAGws=
 go.opentelemetry.io/collector/processor v1.73.0 h1:sCZjN2Zcqc3ln4zGZSbiSmSx7M3Mo7grAy2Yfi1sqYQ=
 go.opentelemetry.io/collector/processor v1.73.0/go.mod h1:EgQ/REVZ4YNxBgLhVCiC1GDMDqTzO3Nc0pIeZlnY3CM=
-go.opentelemetry.io/collector/processor/batchprocessor v0.167.0 h1:kTBzlf7mbWPDfRYzOckLu4ZliVgghxuYcG+YMuudkKM=
-go.opentelemetry.io/collector/processor/batchprocessor v0.167.0/go.mod h1:6/96l+DJOgomxpqAdXKYD21wu35vHT8TP2Mu2PAKAOk=
 go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.0 h1:ND/BUc2U6FLDlLXDmPWtnUxro81uaSKi8cITcOH/tsY=
 go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.0/go.mod h1:xuAOSBkoCwYNWQTHfF7JVSY9JeXcc10rnHDSYqIGrMg=
 go.opentelemetry.io/collector/processor/processorhelper v0.167.0 h1:+qtl3zTzyXbFbrNm/f2WwFtjRX0pfgsyu5um7wkgtmE=

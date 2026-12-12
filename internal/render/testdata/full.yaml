@@ -101,8 +101,6 @@ processors:
   deltatocumulative:
     max_streams: 500
     max_stale: "1m0s"
-  batch:
-    timeout: "200ms"
 
 exporters:
   otlp_grpc:
@@ -114,6 +112,10 @@ exporters:
     compression: "gzip"
     sending_queue:
       queue_size: 1000
+      batch:
+        sizer: items
+        min_size: 8192
+        flush_timeout: "200ms"
     retry_on_failure:
       enabled: true
       initial_interval: "5s"
@@ -162,13 +164,13 @@ service:
   pipelines:
     traces:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/bounds, transform/bounds, attributes/identity, resource/identity, batch]
+      processors: [memory_limiter, filter/bounds, transform/bounds, attributes/identity, resource/identity]
       exporters: [otlp_grpc]
     logs:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/bounds, transform/bounds, attributes/identity, resource/identity, batch]
+      processors: [memory_limiter, filter/bounds, transform/bounds, attributes/identity, resource/identity]
       exporters: [otlp_grpc]
     metrics:
       receivers: [otlpsingleport]
-      processors: [memory_limiter, filter/metrics, transform/metrics, deltatocumulative, batch]
+      processors: [memory_limiter, filter/metrics, transform/metrics, deltatocumulative]
       exporters: [otlp_grpc]

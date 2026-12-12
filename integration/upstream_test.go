@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -160,36 +161,49 @@ func TestUpstreamSkipVerify(t *testing.T) {
 	deliver(t, env, "skip-verify", sink, sink)
 }
 
-// TestUpstreamQueueFull keeps the upstream down with a one-request queue:
-// every client still gets OK and the process stays healthy, while the
-// exporter refuses what its queue cannot hold and, once
-// UPSTREAM_RETRY_MAX_ELAPSED is spent, drops what it was retrying. Both are
-// counted on :8888, per exporter.
+// TestUpstreamQueueFull keeps the upstream down with a one-request queue.
+// The queue holds client requests, before they are batched: once it is full,
+// a client is told so as a retryable refusal, 503 / Unavailable, over either
+// protocol, and the process stays healthy. Once UPSTREAM_RETRY_MAX_ELAPSED is
+// spent, the exporter drops what it was retrying. Both are counted on :8888,
+// per exporter.
 func TestUpstreamQueueFull(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
 	sink.SetBehaviour(t, harness.BehaviourDown)
 	// Longer than the first retry's longest backoff (5s ± 50%), so an export
-	// is retried at least once and holds its consumer meanwhile.
+	// is retried at least once and holds its place in the queue meanwhile.
 	env := startShippedWith(t, sink, map[string]string{
 		"UPSTREAM_QUEUE_SIZE":        "1",
 		"UPSTREAM_RETRY_MAX_ELAPSED": "10s",
 	}, nil)
 
-	exporter := map[string]string{"exporter": "otlp_grpc"}
-	// Exports until the queue overflows; each client must still see OK.
+	// Exports until each protocol has been refused once. The first export
+	// takes the queue's one place, so the refusals follow at once.
+	refused := map[protocol]outcome{}
 	deadline := time.Now().Add(eventually)
-	for n := 0; scrape(t, env.collector).Sum("otelcol_exporter_enqueue_failed_spans", exporter) == 0; {
-		require.True(t, time.Now().Before(deadline), "the queue never overflowed after %d exports", n)
+	for n := 0; len(refused) < len(protocols); {
+		require.True(t, time.Now().Before(deadline), "the queue never refused after %d exports: %v", n, refused)
 		for _, p := range protocols {
 			n++
 			got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("queue-full", 1))
-			require.Equal(t, codes.OK, got.code, "a client is not told the queue is full: %s", got.message)
+			require.Contains(t, []codes.Code{codes.OK, codes.Unavailable}, got.code, "%s: %s", p, got.message)
+			if got.code == codes.Unavailable {
+				refused[p] = got
+			}
+		}
+	}
+	for p, got := range refused {
+		assert.Contains(t, got.message, "sending queue is full", "%s: the refusal names the queue", p)
+		if p == protocolHTTP {
+			assert.Equal(t, http.StatusServiceUnavailable, got.httpStatus, "a full queue is retryable over HTTP")
 		}
 	}
 	assert.True(t, env.collector.Healthy(t.Context()), "health must not follow the upstream")
 
+	exporter := map[string]string{"exporter": "otlp_grpc"}
 	samples := scrape(t, env.collector)
+	assert.Positive(t, samples.Sum("otelcol_exporter_enqueue_failed_spans", exporter), "a refusal at the queue is counted")
 	// One queue per pipeline the exporter serves; traces' is the one filled.
 	assert.InDelta(t, 1.0, samples.Sum("otelcol_exporter_queue_capacity", map[string]string{"exporter": "otlp_grpc", "data_type": "traces"}), 0, "UPSTREAM_QUEUE_SIZE")
 	_, ok := samples.Find("otelcol_exporter_queue_size")
