@@ -172,7 +172,13 @@ rendered from the environment by `run`). One Go module.
   and `github-actions`.
 - **Versions move together.** The collector core, contrib, `ocb` and `mdatagen`
   versions in `builder.yaml` and `go.mod` are one release line, bumped in lockstep in
-  a single PR, never individually (`make versions-check`; Dependabot ignores them).
+  a single PR, never individually (Dependabot ignores them). `make versions-check`
+  proves it: every module `builder.yaml` pins is at the same version in `go.mod`, and
+  each pin and `mdatagen` was built against `go.mod`'s release — its own `go.mod`
+  requires the core modules `component`, `pdata`, `confmap` and `featuregate` (those
+  it requires, at least one) at the versions ours does — and `ocb` is `mdatagen`'s
+  version. No pin's own version names the release: contrib modules version on more
+  than one line (`transformprocessor` is `v1.x` beside contrib's `v0.x`).
   `components.go` and every `internal/metadata` are regenerated in that PR
   (`make generate`; CI's `generate-check` fails on drift).
 - **Version identity.** There is no version file. The workspace version is the git
@@ -182,6 +188,8 @@ rendered from the environment by `run`). One Go module.
   `0.1.0-dev+<sha>`), and the `:edge` image carries that. Iteration tags are created
   by the release workflow on merge (see "Versioning"). `:latest` is published only
   from `v1.0.0` onwards; before that, only `:edge` and exact version tags exist.
+  Every lookup of the highest or previous tag orders by semver precedence
+  (`scripts/semver-sort.sh`), so a pre-release `vX.Y.Z-pre` sorts below `vX.Y.Z`.
 - **Testing.** `testify` `require`/`assert`; table-driven with named struct fields;
   `t.Helper()` in helpers; `t.Parallel()` where the subprocess allows; no sleeps,
   `require.Eventually` for anything asynchronous; failures print expected, actual and
@@ -213,6 +221,9 @@ digest, and the image's `url` label points at that release. Iteration 16 (`0.16.
 moves batching from the deprecated `batch` processor to each exporter's
 `sending_queue::batch`; the queue is sized in items (`UPSTREAM_QUEUE_SIZE`, default
 100000, at least 16384), and a full queue now answers the client `503` / `Unavailable`.
+Iteration 18 (`0.18.0`) is release tooling: `make versions-check` proves every pin
+belongs to `go.mod`'s collector release from what each pin requires, and every tag
+lookup orders by semver precedence, a pre-release below its release.
 
 History: iteration 1 (`0.1.0`) delivers the module, the single-port receiver, the shipped
 pipeline for traces and logs, the image, CI with its test report and badges, and the

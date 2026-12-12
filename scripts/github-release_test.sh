@@ -124,6 +124,25 @@ expect "a stable version is not a pre-release" hasnt create --prerelease
 expect "the MVP's changes start at the iteration it sits beside" has create v0.14.0
 expect "a stable release links its own image" has notes 'Image: [`ghcr.io/o/p:1.0.0`](https://ghcr.example/v/1)'
 
+# A pre-release sorts below its release, and notes never start at one.
+scenario prerelease v0.14.0 v0.15.0-rc.1 v0.15.0 v0.15.1
+expect "a release after a pre-release beside its release succeeds" [ "$(run ghcr.io/o/p 0.15.1)" = ok ]
+expect "its changes start at the release, not the pre-release" has create v0.15.0
+scenario prereleased v0.14.0 v0.15.0-rc.1 v0.15.0
+expect "a release of a pre-released version succeeds" [ "$(run ghcr.io/o/p 0.15.0)" = ok ]
+expect "its changes start at the release before, covering the pre-release" has create v0.14.0
+scenario rc v0.15.0 v0.16.0-rc.1 v0.16.0-rc.2
+expect "a second pre-release succeeds" [ "$(run ghcr.io/o/p 0.16.0-rc.2)" = ok ]
+expect "a pre-release's changes start at the last release, not a pre-release" has create v0.15.0
+expect "a pre-release is a GitHub pre-release" has create --prerelease
+scenario backfill v0.15.0 v0.16.0-rc.1 v0.16.0
+expect "a pre-release backfilled after its release succeeds" [ "$(run ghcr.io/o/p 0.16.0-rc.1)" = ok ]
+expect "a backfilled pre-release's changes start below it, not at its release" has create v0.15.0
+
+scenario unfetched v0.14.0
+expect "a version whose tag is not fetched succeeds" [ "$(run ghcr.io/o/p 0.15.0)" = ok ]
+expect "a version whose tag is not fetched still starts at the previous release" has create v0.14.0
+
 scenario org v0.14.0
 echo Organization >"$STUB/type"
 expect "an organisation's image succeeds" [ "$(run ghcr.io/o/p 0.14.0)" = ok ]

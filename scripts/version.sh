@@ -16,11 +16,13 @@
 set -eu
 
 pattern='v[0-9]*.[0-9]*.[0-9]*'
+here=$(dirname "$0")
 
 # Tags can share a commit (the MVP's v1.0.0 sits on an iteration's v0.N.0),
-# so every lookup takes the highest version, never the nearest tag.
+# so every lookup takes the highest version, never the nearest tag; highest
+# by semver precedence, where a pre-release sorts below its release.
 releases() {
-	git tag "$@" --list "$pattern" | sed 's/^v//' | sort -V
+	git tag "$@" --list "$pattern" | sed 's/^v//' | "$here/semver-sort.sh"
 }
 
 last() {

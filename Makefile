@@ -58,9 +58,10 @@ generate-check: generate
 	@git diff --exit-code -- receiver extension cmd || (echo "generated code is stale: run make generate" >&2; exit 1)
 	@test -z "$$(git status --porcelain -- receiver extension cmd)" || (git status --porcelain -- receiver extension cmd >&2; echo "generated files are not committed" >&2; exit 1)
 
-## versions-check: builder.yaml and go.mod pin the same collector release.
+## versions-check: every builder.yaml pin, ocb and mdatagen belong to go.mod's collector release.
 versions-check:
 	scripts/versions-check.sh
+	scripts/versions-check_test.sh
 
 ## docs: regenerate docs/configuration.md and the renderer's golden files from internal/render.
 docs:
@@ -72,6 +73,7 @@ docs-check:
 
 ## release-plan-test: the rules that decide what a release publishes, and its GitHub release.
 release-plan-test:
+	scripts/semver-sort_test.sh
 	scripts/release-plan_test.sh
 	scripts/github-release_test.sh
 
