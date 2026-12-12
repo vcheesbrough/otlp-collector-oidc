@@ -225,7 +225,8 @@ Implements `extensionauth.Server`.
   `otelcol_oidcclientauth_rejections`, named like the receiver's counter) with a
   bounded reason set (`no_token`, `invalid_token`, `missing_scope`, `missing_claim`,
   `not_ready`); one rate-limited warning per reason, carrying the count it
-  suppressed and never the token.
+  suppressed and never the token; one warning per JWKS key it ignores, naming its
+  `kid` and why, when a read first finds it.
 
 **`resource_attributes` is optional; `deployment.environment.name` and the estate's
 path marker (`telemetry_source=client`) are its usual content.**
