@@ -51,8 +51,10 @@ explain, sustained. The `reason` label says which rule:
   rotation the collector refreshes on an unknown `kid` by itself; a sustained rate
   usually means an `OIDC_AUDIENCE` or issuer mismatch after a provider edit, or
   clients with badly skewed clocks (`CLOCK_SKEW`). A sustained `unknown kid` with
-  the key present in the provider's JWKS means the collector ignores that key: an
-  RSA key over 4096 bits, or a type it does not know.
+  the key present in the provider's JWKS means the collector does not use that key
+  for the token: the key is one it ignores (an RSA key over 4096 bits among them,
+  see [the token profile](token-profile.md)), or the JWKS states an `alg` for it
+  that the token's header does not match.
 
 **Check first:** the rate-limited `Refused a request` warnings in the collector's
 logs, which carry `reason` and the failing rule, never the token. Mint a token as a
