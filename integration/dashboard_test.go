@@ -102,11 +102,11 @@ func failureCounters() []string {
 func TestArtefactMetrics(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
+	// The retry is long enough that two whole batches still hold the queue
+	// when the next export arrives on a loaded runner, and short enough to be
+	// given up well inside the loop's deadline.
 	env := startShippedWith(t, sink, roomyMemory(map[string]string{
 		"UPSTREAM_QUEUE_SIZE":        strconv.Itoa(queueMin),
-		// Long enough that two whole batches still hold the queue when the
-		// next export arrives on a loaded runner, short enough to be given up
-		// well inside the loop's deadline.
 		"UPSTREAM_RETRY_MAX_ELAPSED": "5s",
 		"LOG_OUTPUT":                 "stdout",
 		"OTEL_RESOURCE_ATTRIBUTES":   "deployment.environment.name=artefacts",
