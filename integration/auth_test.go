@@ -407,6 +407,23 @@ func TestKeys(t *testing.T) {
 			assert.Regexp(t, `"reason": ?"`+reason+`"`, warnings[0], "kid %s", kid)
 		}
 		assert.NotContains(t, out, valid, "a token was logged")
+
+		// A key that leaves the JWKS and comes back is named again: the log
+		// remembers only the latest read, not every key it has ever named.
+		returning := harness.KeyID(t, oversized)
+		key := iss.Unpublish(t, returning)
+		awaitFetches(t, iss, 3)
+		iss.Publish(key)
+		require.Eventually(t, func() bool {
+			return len(ignoredKeyWarnings(env.collector.Output(), returning)) >= 2
+		}, eventually, 20*time.Millisecond, "a key that left the JWKS and returned was not named again")
+		awaitFetches(t, iss, 3)
+		for _, p := range protocols {
+			got := env.clients.present(t, p, bearer(oversized), "keys/returned/"+p.String())
+			require.Equal(t, "invalid token: unknown kid", got.message)
+		}
+		warnings := ignoredKeyWarnings(env.collector.Output(), returning)
+		assert.Len(t, warnings, 2, "warnings for %s after it left and returned:\n%s", returning, strings.Join(warnings, "\n"))
 	})
 
 	t.Run("rotation out", func(t *testing.T) {

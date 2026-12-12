@@ -236,6 +236,30 @@ func (i *Issuer) PublishPrivateKey(t *testing.T) string {
 	return key.kid
 }
 
+// Unpublish removes the key whose kid is kid from the JWKS and returns it, so
+// Publish can put the same key back, as a provider whose key leaves the set
+// and returns does.
+func (i *Issuer) Unpublish(t *testing.T, kid string) jose.JSONWebKey {
+	t.Helper()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for n, key := range i.published {
+		if key.KeyID == kid {
+			i.published = append(i.published[:n:n], i.published[n+1:]...)
+			return key
+		}
+	}
+	require.FailNow(t, "no published key has that kid", "%s", kid)
+	return jose.JSONWebKey{}
+}
+
+// Publish adds key to the JWKS.
+func (i *Issuer) Publish(key jose.JSONWebKey) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.published = append(i.published, key)
+}
+
 // KeyID is the kid in token's protected header.
 func KeyID(t *testing.T, token string) string {
 	t.Helper()
