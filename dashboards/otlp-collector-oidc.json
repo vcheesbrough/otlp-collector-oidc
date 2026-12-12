@@ -338,8 +338,8 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Dropped, queue full",
-      "description": "Items refused because the sending queue (UPSTREAM_QUEUE_SIZE) was full, by exporter.",
+      "title": "Refused, queue full",
+      "description": "Items refused because the sending queue (UPSTREAM_QUEUE_SIZE) was full, by exporter. The client was answered 503 / Unavailable, which an SDK retries.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

@@ -6,11 +6,12 @@ docs/configuration.md. Strings pass through `q`, which quotes them and escapes
 
 Every request is authenticated by oidcclientauth before it is dispatched.
 Traces and logs: otlpsingleport → memory_limiter → attributes/identity →
-resource/identity → batch → the signal's
-exporter: otlp_grpc or otlp_http, one per distinct upstream configuration
-(internal/upstream), so signals with the same upstream share one. Metrics:
-otlpsingleport → memory_limiter → filter/metrics → transform/metrics →
-resource/metrics → deltatocumulative → batch, with no identity action at all.
+resource/identity → the signal's exporter: otlp_grpc or otlp_http, one per
+distinct upstream configuration (internal/upstream), so signals with the same
+upstream share one. Metrics: otlpsingleport → memory_limiter → filter/metrics →
+transform/metrics → resource/metrics → deltatocumulative, with no identity
+action at all. Each exporter batches in its sending queue, after identity is
+materialised, so batches need no partitioning by token.
 */ -}}
 # Rendered by otlp-collector-oidc run from the environment.
 # The variables are documented in docs/configuration.md.
@@ -116,10 +117,16 @@ processors:
   deltatocumulative:
     max_streams: {{ .Metrics.MaxStreams }}
     max_stale: {{ q .Metrics.DeltaMaxStale }}
-  batch:
-    timeout: {{ q .Resources.BatchTimeout }}
 
 exporters:
+{{- /*
+Each exporter queues in items, as its batch counts them: an item keeps its
+place until its batch is sent, so a request-sized queue would fill with a
+healthy upstream from requests waiting in the open batch. A full queue
+refuses the export, which the client sees as retryable. The batch is the old
+batch processor's: 8192 items or BATCH_TIMEOUT, whichever comes first.
+*/ -}}
+{{- $batchTimeout := .Resources.BatchTimeout }}
 {{- range .Upstream.Exporters }}
   {{ .ID }}:
 {{- range .Endpoints }}
@@ -149,7 +156,11 @@ exporters:
     timeout: {{ q .Config.Timeout }}
     compression: {{ q .Config.Compression }}
     sending_queue:
+      sizer: items
       queue_size: {{ .Config.QueueSize }}
+      batch:
+        min_size: {{ batchMinItems }}
+        flush_timeout: {{ q $batchTimeout }}
     retry_on_failure:
       enabled: true
       initial_interval: {{ q .Config.RetryInitialInterval }}

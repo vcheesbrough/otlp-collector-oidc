@@ -70,5 +70,5 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, deployment_environment_name: prod, exporter: otlp_grpc}
             exp_annotations:
-              summary: "otlp-collector-oidc in prod is dropping data at otlp_grpc"
+              summary: "otlp-collector-oidc in prod is dropping or refusing data at otlp_grpc"
               runbook_url: https://github.com/vcheesbrough/otlp-collector-oidc/blob/main/docs/runbook.md#otlpcollectoroidcexportdropped

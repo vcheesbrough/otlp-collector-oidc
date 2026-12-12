@@ -109,7 +109,7 @@ var shapes = map[string]map[string]string{
 		"OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE": "/run/upstream/client.pem",
 		"OTEL_EXPORTER_OTLP_CLIENT_KEY":         "/run/upstream/client-key.pem",
 		"UPSTREAM_TLS_INSECURE_SKIP_VERIFY":     "true",
-		"UPSTREAM_QUEUE_SIZE":                   "50",
+		"UPSTREAM_QUEUE_SIZE":                   "20000",
 		"UPSTREAM_RETRY_MAX_ELAPSED":            "5m",
 		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL":      "http/protobuf",
 		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":      "http://loki.example.com:3100/otlp/v1/logs",

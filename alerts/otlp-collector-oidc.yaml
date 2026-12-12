@@ -55,7 +55,8 @@ groups:
           runbook_url: https://github.com/vcheesbrough/otlp-collector-oidc/blob/main/docs/runbook.md#otlpcollectoroidctokensrefused
 
       # Telemetry is being lost on the way upstream: given up after retries,
-      # or refused with the queue full. rate() drops the names, so the four
+      # or refused with the queue full (answered 503, which a client that does
+      # not retry loses). rate() drops the names, so the four
       # have the same labels and "or" keeps the first; each is filtered to
       # the non-zero ones first, so a later kind of loss is not masked.
       - alert: OTLPCollectorOIDCExportDropped
@@ -73,5 +74,5 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "otlp-collector-oidc in {{ $labels.deployment_environment_name }} is dropping data at {{ $labels.exporter }}"
+          summary: "otlp-collector-oidc in {{ $labels.deployment_environment_name }} is dropping or refusing data at {{ $labels.exporter }}"
           runbook_url: https://github.com/vcheesbrough/otlp-collector-oidc/blob/main/docs/runbook.md#otlpcollectoroidcexportdropped

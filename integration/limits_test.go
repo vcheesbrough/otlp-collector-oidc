@@ -164,7 +164,7 @@ func TestRefusesToStart(t *testing.T) {
 		{name: "timeout as a duration", opts: harness.Options{Env: with("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT", "10s")}, wantText: `invalid OTEL_EXPORTER_OTLP_LOGS_TIMEOUT "10s": must be a whole number of milliseconds`},
 		{name: "bad compression", opts: harness.Options{Env: with("OTEL_EXPORTER_OTLP_COMPRESSION", "zstd")}, wantText: `invalid OTEL_EXPORTER_OTLP_COMPRESSION "zstd": must be gzip or none`},
 		{name: "bad insecure", opts: harness.Options{Env: with("OTEL_EXPORTER_OTLP_INSECURE", "yes")}, wantText: `invalid OTEL_EXPORTER_OTLP_INSECURE "yes": must be true or false`},
-		{name: "bad queue size", opts: harness.Options{Env: with("UPSTREAM_QUEUE_SIZE", "0")}, wantText: `invalid UPSTREAM_QUEUE_SIZE "0": must be a whole number, at least 1`},
+		{name: "bad queue size", opts: harness.Options{Env: with("UPSTREAM_QUEUE_SIZE", "16383")}, wantText: `invalid UPSTREAM_QUEUE_SIZE "16383": must be a whole number, at least 16384 (two batches)`},
 		{name: "bad retry limit", opts: harness.Options{Env: with("UPSTREAM_RETRY_MAX_ELAPSED", "-1s")}, wantText: `invalid UPSTREAM_RETRY_MAX_ELAPSED "-1s": must be a duration`},
 		{name: "headers without a value", opts: harness.Options{Env: with("OTEL_EXPORTER_OTLP_HEADERS", "x-ok=1,Authorization: Bearer hunter2")}, wantText: "invalid OTEL_EXPORTER_OTLP_HEADERS: pair 2 is not key=value", absentText: "hunter2"}, // #nosec G101 -- made up, to prove it is never printed
 		{name: "per-signal gRPC upstream with a path", opts: harness.Options{Env: set("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://gw.example.com:4317/v1/traces")}, wantText: "invalid OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", alsoText: "must be scheme://host:port only"},

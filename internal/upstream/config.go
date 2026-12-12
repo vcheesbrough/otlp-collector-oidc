@@ -42,6 +42,17 @@ type ExporterConfig struct {
 	RetryMaxInterval     time.Duration
 }
 
+// BatchMinItems is how many items (spans, log records, datapoints) an
+// exporter's batch collects before it is sent without waiting for
+// BATCH_TIMEOUT: the deprecated batch processor's send_batch_size.
+const BatchMinItems = 8192
+
+// QueueMinItems is the smallest UPSTREAM_QUEUE_SIZE. The queue is sized in
+// items, and an item keeps its place until its batch has been sent, so it
+// must hold a batch being sent and the next one filling, or it refuses
+// exports while the upstream is healthy.
+const QueueMinItems = 2 * BatchMinItems
+
 // The collector's own retry backoff.
 const (
 	defaultRetryInitialInterval = 5 * time.Second

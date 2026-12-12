@@ -88,6 +88,7 @@ func TestShipped(t *testing.T) {
 	t.Run("one listener", oneListener(env))
 	t.Run("version", versionAgrees(env))
 	t.Run("upstream down", upstreamDown(env))
+	t.Run("upstream refuses", upstreamRefuses(env))
 }
 
 // dispatchScenarios is the dispatch matrix: which requests reach which handler,
@@ -456,6 +457,24 @@ func upstreamDown(env shipped) func(*testing.T) {
 				return ok
 			}, 30*time.Second, 50*time.Millisecond, "%s was not delivered after the upstream returned", marker)
 		}
+	}
+}
+
+// upstreamRefuses has the upstream refuse every export permanently: the
+// client was answered when its request entered the exporter's queue, so it
+// is still told OK, and the exporter drops the batch and logs why.
+func upstreamRefuses(env shipped) func(*testing.T) {
+	return func(t *testing.T) {
+		env.sink.SetBehaviour(t, harness.BehaviourPermanent)
+		t.Cleanup(func() { env.sink.SetBehaviour(t, harness.BehaviourOK) })
+
+		for _, p := range protocols {
+			got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("upstream-refuses/"+p.String(), 1))
+			require.Equal(t, codes.OK, got.code, "a client is not told the upstream refused: %s", got.message)
+		}
+		require.Eventually(t, func() bool {
+			return strings.Contains(env.collector.Output(), "sink told to fail permanently")
+		}, eventually, 10*time.Millisecond, "the exporter never logged the upstream's refusal")
 	}
 }
 

@@ -61,7 +61,7 @@ func settings() []setting {
 		{suffix: suffixClientKey, perSignal: true, tlsFile: true, doc: "Its private key (PEM)"},
 		{suffix: suffixInsecure, perSignal: true, def: "false", doc: "'true' for plaintext gRPC whatever the scheme. It does not apply to 'http/protobuf', where the scheme alone decides: a base value is ignored there, a per-signal one refused"},
 		{suffix: nameSkipVerify, def: "false", doc: "'true' accepts an upstream certificate that does not verify. No SDK equivalent; applies to every TLS upstream, except that the process's own logs always verify, so with a TLS logs upstream it needs 'LOG_OUTPUT=stdout'"},
-		{suffix: nameQueueSize, def: "1000", doc: "Export requests held per exporter and pipeline while the upstream is unreachable; beyond it they are dropped and counted. No SDK equivalent"},
+		{suffix: nameQueueSize, def: "100000", doc: fmt.Sprintf("Items (spans, log records, datapoints) held per exporter and pipeline, at least two batches (%d): an item keeps its place until the batch it joined has been sent or given up, so through the 'BATCH_TIMEOUT' window and any retries. An export that does not fit is refused as retryable ('503' / 'Unavailable') and counted. So is one export carrying more items than this, though it can never fit: the client retries it until its own timeout, so size the queue above the largest export a client sends. No SDK equivalent", QueueMinItems)},
 		{suffix: nameRetryMaxElapsed, def: "60s", doc: "How long a failing export is retried before it is dropped and counted; '0s' retries forever. The backoff (first 5s, at most 30s) is shortened to it. No SDK equivalent"},
 	}
 }
