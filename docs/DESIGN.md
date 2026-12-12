@@ -590,8 +590,8 @@ suite, so a version bump re-proves them):
   upstream. The shipped pipeline names it `delta_to_cumulative` (iteration 19), and
   startup carries no deprecated-alias warning (`defaultLogs`). The rename changes
   only the component id: the processor's own metrics keep their
-  `otelcol_deltatocumulative_*` names, and nothing the dashboard, alerts or runbook
-  query selects a `processor` label.
+  `otelcol_deltatocumulative_*` names, and no query in the dashboard, alerts or
+  runbook selects a `processor` label.
 - OTTL time arithmetic works on the pinned version: `span.start_time < Now() -
   Duration("48h")` and `set(span.start_time, Now()) where span.start_time > Now() +
   Duration("5m")` (and the `log.time` forms) drop and clamp as written, proven end to
