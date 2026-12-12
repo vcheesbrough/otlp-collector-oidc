@@ -5,8 +5,9 @@ docs/configuration.md. Strings pass through `q`, which quotes them and escapes
 "$", so no value can inject YAML or a ${...} reference.
 
 Every request is authenticated by oidcclientauth before it is dispatched.
-Traces and logs: otlpsingleport → memory_limiter → attributes/identity →
-resource/identity → the signal's exporter: otlp_grpc or otlp_http, one per
+Traces and logs: otlpsingleport → memory_limiter → clientclock →
+filter/bounds → transform/bounds → attributes/identity → resource/identity →
+the signal's exporter: otlp_grpc or otlp_http, one per
 distinct upstream configuration (internal/upstream), so signals with the same
 upstream share one. Metrics: otlpsingleport → memory_limiter → filter/metrics →
 transform/metrics → resource/metrics → delta_to_cumulative, with no identity
@@ -27,10 +28,14 @@ receivers:
 {{- with .Listener.CORSAllowedOrigins }}
     cors:
       allowed_origins: {{ list . }}
-      # What an OTLP/HTTP export from a browser sends. rs/cors allows
-      # Content-Type implicitly only when this list is empty, so it is listed.
-      allowed_headers: ["Authorization", "Content-Type", "Content-Encoding"]
+      # What an OTLP/HTTP export from a browser sends, its clock included.
+      # rs/cors allows Content-Type implicitly only when this list is empty,
+      # so it is listed.
+      allowed_headers: ["Authorization", "Content-Type", "Content-Encoding", "X-Client-Time"]
 {{- end }}
+    # Request headers reach the pipeline as client metadata: clientclock
+    # reads the client's time from x-client-time.
+    include_metadata: true
     auth:
       authenticator: oidcclientauth
 
@@ -39,6 +44,11 @@ processors:
     check_interval: 1s
     limit_mib: {{ .Resources.MemoryLimitMiB }}
     spike_limit_mib: {{ .Resources.MemorySpikeLimitMiB }}
+  # The client's clock, from the x-client-time header: every span and record
+  # timestamp of a request within MAX_CLIENT_CLOCK_OFFSET of the collector's
+  # clock is shifted by the difference, before the bounds judge it.
+  clientclock:
+    max_offset: {{ q .Bounds.MaxClientClockOffset }}
   # The payload bounds (bounds.go): a service.name outside
   # ALLOWED_SERVICE_NAMES, or a timestamp older than MAX_PAST_AGE, drops the
   # item after the client has had its 200; the filter's own counters on :8888

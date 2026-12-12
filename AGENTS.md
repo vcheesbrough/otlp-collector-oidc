@@ -35,8 +35,8 @@ Shared skills apply here once the machine is wired up (`start-iteration`,
   `scripts/oci-labels-check.sh` (and `scripts/oci-labels-check_test.sh`), `make build`, and
   `make image && scripts/image-smoke.sh ghcr.io/vcheesbrough/otlp-collector-oidc:dev "$(scripts/version.sh)" "$(git rev-parse HEAD)" "$(git log -1 --format=%cI HEAD)"`
 - Extra review criteria beyond the baseline five (correctness, security/OWASP, tests,
-  versioning, scope): every change to `extension/` or `receiver/` is on the trust
-  boundary — the reviewer checks that no client-supplied value can reach a metric
+  versioning, scope): every change to `extension/`, `receiver/` or `processor/` is on
+  the trust boundary — the reviewer checks that no client-supplied value can reach a metric
   label, that every refusal names its reason and is counted, and that nothing in the
   metrics pipeline references an `auth.` identity key. The reviewer also checks that
   the card's **SOLID section is honoured** (or the deviation is written on the card),
@@ -124,7 +124,8 @@ badges on `main` will stay green; the card body matches what was built.
 Guide where Google is silent, and Go Code Review Comments and Effective Go as the
 baseline everyone assumes. CI enforces what a tool can; review enforces the rest.
 
-- **Layout.** `receiver/otlpsingleport`, `extension/oidcclientauth`, `internal/render`
+- **Layout.** `receiver/otlpsingleport`, `extension/oidcclientauth`,
+  `processor/clientclock`, `internal/render`
   (environment → config), `internal/upstream` (the `OTEL_EXPORTER_OTLP_*` resolver),
   `internal/build` (version from ldflags), `integration/` (with the harness in
   `integration/harness`), `cmd/otlp-collector-oidc` (our `main` plus ocb's generated
@@ -227,7 +228,12 @@ Iteration 18 (`0.18.0`) is release tooling: `make versions-check` proves every p
 belongs to `go.mod`'s collector release from what each pin requires, and every tag
 lookup orders by semver precedence, a pre-release below its release. Iteration 19
 (`0.19.0`) names the metrics chain's processor `delta_to_cumulative`, not its
-deprecated alias `deltatocumulative`, so startup logs no deprecation warning.
+deprecated alias `deltatocumulative`, so startup logs no deprecation warning. Iteration 20 (`0.20.0`) corrects the
+client's clock: a request stating its sender's time in `x-client-time` has every span
+and log record timestamp shifted onto the collector's clock by a third custom
+component, the `clientclock` processor, bounded by `MAX_CLIENT_CLOCK_OFFSET`, recorded
+as `clock.offset_ms` and counted by outcome (DESIGN §4.3,
+`docs/decisions/0002-client-clock-processor.md`).
 
 History: iteration 1 (`0.1.0`) delivers the module, the single-port receiver, the shipped
 pipeline for traces and logs, the image, CI with its test report and badges, and the

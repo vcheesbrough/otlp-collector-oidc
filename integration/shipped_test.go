@@ -82,6 +82,7 @@ func TestShipped(t *testing.T) {
 		t.Run("bodies", bodyScenarios(env))
 		t.Run("cors off", corsOff(env))
 		t.Run("logs", defaultLogs(env))
+		t.Run("client clock", clientClockDefaults(env))
 	})
 	t.Run("counters", acceptedCounters(env))
 	t.Run("refusals", refusalCounters(env))

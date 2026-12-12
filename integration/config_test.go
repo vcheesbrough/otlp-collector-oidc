@@ -95,13 +95,13 @@ func TestUpstreamTLS(t *testing.T) {
 const corsOrigin = "https://app.example.com"
 
 // preflight asks, as a browser on origin would, whether it may POST traces
-// with a bearer token.
+// with a bearer token and its clock.
 func preflight(t *testing.T, cl clients, origin string) harness.Response {
 	t.Helper()
 	resp, err := cl.http.WithBearer("").Do(t.Context(), http.MethodOptions, harness.SignalTraces.Path(), http.Header{
 		"Origin":                         {origin},
 		"Access-Control-Request-Method":  {http.MethodPost},
-		"Access-Control-Request-Headers": {"authorization,content-type"},
+		"Access-Control-Request-Headers": {"authorization,content-type,x-client-time"},
 	}, nil)
 	require.NoError(t, err)
 	return resp
@@ -118,6 +118,8 @@ func TestCORS(t *testing.T) {
 		assert.Less(t, resp.Status, 300, "preflight answered %d", resp.Status)
 		assert.Equal(t, corsOrigin, resp.Header.Get("Access-Control-Allow-Origin"))
 		assert.Contains(t, strings.ToLower(resp.Header.Get("Access-Control-Allow-Headers")), "authorization")
+		assert.Contains(t, strings.ToLower(resp.Header.Get("Access-Control-Allow-Headers")), "x-client-time",
+			"a browser may state its clock")
 	})
 	t.Run("preflight from another origin", func(t *testing.T) {
 		resp := preflight(t, env.clients, "https://evil.example.com")

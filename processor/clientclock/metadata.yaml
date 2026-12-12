@@ -1,0 +1,26 @@
+display_name: Client clock processor
+type: clientclock
+github_project: vcheesbrough/otlp-collector-oidc
+
+status:
+  class: processor
+  stability:
+    development: [traces, logs]
+  disable_codecov_badge: true
+
+telemetry:
+  metrics:
+    clientclock_requests:
+      enabled: true
+      stability: development
+      description: >-
+        Requests seen, by signal (traces, logs) and by what was done with the
+        client's clock (corrected, no_header, invalid_header, out_of_bounds).
+        Only a corrected request has its timestamps shifted.
+      unit: "{request}"
+      sum:
+        value_type: int
+        monotonic: true
+
+tests:
+  config:

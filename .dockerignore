@@ -6,6 +6,7 @@
 !internal/
 !receiver/
 !extension/
+!processor/
 !LICENSE
 !LICENSE-TIER.md
 !scripts/third-party-notices.sh

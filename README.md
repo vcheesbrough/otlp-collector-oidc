@@ -80,6 +80,17 @@ which names are admitted. Spans and records outside it, or older than `MAX_PAST_
 are dropped after the client's `200` and counted; timestamps further ahead than
 `MAX_FUTURE_SKEW` are set to now.
 
+A client whose clock cannot be trusted — a browser, a phone — states it on every
+export, in an `x-client-time` request header (gRPC metadata of the same name): its
+current time as Unix nanoseconds in decimal, set afresh on each attempt. When that is
+within `MAX_CLIENT_CLOCK_OFFSET` (default `168h`) of the collector's clock, every span
+and log record timestamp in the request is shifted by the difference before the bounds
+above judge it, and each span and record carries the shift as `clock.offset_ms`
+(milliseconds, positive when the device was behind). A request without the header, or
+with one that is malformed or further off, is forwarded with its timestamps as sent
+and counted. Metric timestamps are not corrected. Browsers on another origin may send
+the header: `CORS_ALLOWED_ORIGINS` allows it.
+
 Client metrics are dropped unless allowed: `ALLOWED_METRIC_NAMES` (a regular
 expression; empty drops every metric) and `ALLOWED_METRIC_ATTRIBUTE_KEYS` (the datapoint
 keys kept; empty strips them all). Their resource keeps only `service.name`,
@@ -137,7 +148,9 @@ provider signed by a private CA is trusted by mounting the CA and setting
   `decode`, `unknown_path`, `decompress`);
   `otelcol_oidcclientauth_rejections` for requests the authenticator refused, by
   `reason` (`no_token`, `invalid_token`, `missing_scope`, `missing_claim`,
-  `not_ready`); and, for upstream health, per exporter, `otelcol_exporter_send_failed_*`
+  `not_ready`); `otelcol_clientclock_requests` for trace and log requests by
+  `signal` and by what was done with the client's clock, `outcome` (`corrected`,
+  `no_header`, `invalid_header`, `out_of_bounds`); and, for upstream health, per exporter, `otelcol_exporter_send_failed_*`
   for exports given up after `UPSTREAM_RETRY_MAX_ELAPSED`,
   `otelcol_exporter_enqueue_failed_*` for exports refused with the queue full
   (answered `503` / `Unavailable`, so the client retries), and

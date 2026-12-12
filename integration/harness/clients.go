@@ -150,12 +150,25 @@ type HTTPClient struct {
 	// bearer, when set, is sent as Authorization: Bearer on every request
 	// whose header does not set Authorization itself.
 	bearer string
+	// extra is sent on every request, beneath the request's own headers.
+	extra http.Header
 }
 
 // WithBearer returns a client on the same connection pool that presents
 // token, or no token when it is empty.
 func (c *HTTPClient) WithBearer(token string) *HTTPClient {
-	return &HTTPClient{base: c.base, client: c.client, bearer: token}
+	return &HTTPClient{base: c.base, client: c.client, bearer: token, extra: c.extra}
+}
+
+// WithHeader returns a client on the same connection pool that also sends
+// name on every request, once per value.
+func (c *HTTPClient) WithHeader(name string, values ...string) *HTTPClient {
+	extra := c.extra.Clone()
+	if extra == nil {
+		extra = http.Header{}
+	}
+	extra[http.CanonicalHeaderKey(name)] = values
+	return &HTTPClient{base: c.base, client: c.client, bearer: c.bearer, extra: extra}
 }
 
 // NewHTTPClient returns a client for addr that trusts pool. It negotiates
@@ -183,9 +196,11 @@ func (c *HTTPClient) Do(ctx context.Context, method, path string, header http.He
 	if err != nil {
 		return Response{}, fmt.Errorf("building request: %w", err)
 	}
-	for k, vs := range header {
-		for _, v := range vs {
-			req.Header.Add(k, v)
+	for _, h := range []http.Header{c.extra, header} {
+		for k, vs := range h {
+			for _, v := range vs {
+				req.Header.Add(k, v)
+			}
 		}
 	}
 	if c.bearer != "" && req.Header.Get("Authorization") == "" {
@@ -225,12 +240,25 @@ type GRPCClient struct {
 	// bearer, when set, is sent as authorization: Bearer metadata on every
 	// call.
 	bearer string
+	// extra is sent as metadata on every export.
+	extra metadata.MD
 }
 
 // WithBearer returns a client on the same connection that presents token,
 // or no token when it is empty.
 func (c *GRPCClient) WithBearer(token string) *GRPCClient {
-	return &GRPCClient{conn: c.conn, bearer: token}
+	return &GRPCClient{conn: c.conn, bearer: token, extra: c.extra}
+}
+
+// WithHeader returns a client on the same connection that also sends name
+// as metadata on every export, once per value.
+func (c *GRPCClient) WithHeader(name string, values ...string) *GRPCClient {
+	extra := c.extra.Copy()
+	if extra == nil {
+		extra = metadata.MD{}
+	}
+	extra.Set(name, values...)
+	return &GRPCClient{conn: c.conn, bearer: c.bearer, extra: extra}
 }
 
 // NewGRPCClient dials addr trusting pool and closes the connection when the
@@ -264,6 +292,11 @@ func (c *GRPCClient) Export(ctx context.Context, m Message, comp Compression) er
 	}
 	if c.bearer != "" {
 		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+c.bearer)
+	}
+	for k, vs := range c.extra {
+		for _, v := range vs {
+			ctx = metadata.AppendToOutgoingContext(ctx, k, v)
+		}
 	}
 	var err error
 	switch req := m.(type) {

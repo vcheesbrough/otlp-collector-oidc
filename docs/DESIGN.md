@@ -10,8 +10,8 @@ Browsers and mobile apps cannot be trusted to say who they are, and a stock OTLP
 collector cannot tell them apart. `otlp-collector-oidc` accepts OTLP from
 user-facing clients, authenticates every request against **any OIDC provider**, stamps
 the provider-attested identity and the deployment-declared attributes onto the
-telemetry, bounds what a client can cost, and forwards plain OTLP to **any** downstream
-collector or backend.
+telemetry, corrects the client's clock, bounds what a client can cost, and forwards
+plain OTLP to **any** downstream collector or backend.
 
 It assumes nothing about the consumer's reverse proxy, identity provider,
 configuration store or hosting. One image; environment variables; TLS on by default.
@@ -20,7 +20,7 @@ configuration store or hosting. One image; environment variables; TLS on by defa
 
 | Decision | Choice |
 | --- | --- |
-| Shape | A custom OpenTelemetry Collector distribution built with `ocb`: stock processors and exporters plus **two custom components** in Go — an authenticator extension and a single-port OTLP receiver |
+| Shape | A custom OpenTelemetry Collector distribution built with `ocb`: stock processors and exporters plus **three custom components** in Go — an authenticator extension, a single-port OTLP receiver and a processor that corrects the client's clock (see [decisions/0002-client-clock-processor.md](decisions/0002-client-clock-processor.md)) |
 | Language | Go (see [decisions/0001-go-collector-distribution.md](decisions/0001-go-collector-distribution.md)) |
 | Signals | Traces, logs **and metrics**; metrics on a separate pipeline that never carries identity |
 | Downstream | Any OTLP endpoint, gRPC or HTTP, TLS optional, configured with the standard `OTEL_EXPORTER_OTLP_*` variables |
@@ -44,7 +44,7 @@ and overrides it for one error only, not-ready → **503** (§3.3). Second,
 any client ──► [ consumer's proxy, or TLS here ] ──► otlp-collector-oidc ──► any OTLP endpoint
  bearer JWT                                          ├ oidcclientauth   the authenticator extension
                                                      ├ otlpsingleport   ONE TLS port: gRPC + HTTP /v1/{traces,logs,metrics}
-                                                     ├ traces/logs:  memory_limiter · filter · transform · attributes(identity) · resource(identity)
+                                                     ├ traces/logs:  memory_limiter · clientclock · filter · transform · attributes(identity) · resource(identity)
                                                      ├ metrics:      memory_limiter · filter · transform · resource(static only) · delta_to_cumulative
                                                      ├ otlp exporter  (gRPC or HTTP, TLS or plaintext, queue → batch → retry)
                                                      └ its own logs ──► the same logs upstream, as OTLP; own metrics on :8888
@@ -124,7 +124,7 @@ so they arrive identically. One `service.instance.id` is chosen per process and 
 both, and on `target_info` at `:8888`. A final flush that cannot reach the upstream at
 shutdown is a warning, not a failed exit.
 
-## 4. The two custom components
+## 4. The three custom components
 
 ### 4.1 `otlpsingleport` — the receiver
 
@@ -133,7 +133,9 @@ Built only on public collector and `pdata` APIs; not a fork of the stock receive
 - **One `confighttp.ServerConfig` → one TLS listener.** It already advertises `h2`
   and `http/1.1` through ALPN (`confighttp/server.go:266`), and supplies TLS, the
   authenticator interceptor, `max_request_body_size`, gzip/zstd decompression, CORS
-  and `include_metadata` — all stock, all reused.
+  and `include_metadata` — all stock, all reused. The shipped pipeline sets
+  `include_metadata`, so request headers reach the processors as client metadata
+  over both protocols (§4.3 reads one).
 - **Dispatch by request, not by port.** HTTP/2 requests whose `Content-Type` starts
   with `application/grpc` go to `grpc.Server.ServeHTTP` (grpc-go's handler-transport
   mode; it uses the request context, so the auth context set by the interceptor
@@ -242,10 +244,61 @@ client, like every other resource attribute. Two are deliberately never in this 
 `service.name` is the client's (bounded by `ALLOWED_SERVICE_NAMES`) and
 `service.version` is the client build's; the deployment knows neither.
 
+### 4.3 `clientclock` — the processor
+
+A browser or a phone keeps its own time, seconds to days from the collector's. A
+client span then no longer encloses its server child, and a device far enough behind
+has its data dropped as older than `MAX_PAST_AGE`. Backends do no query-time
+adjustment, so the correction happens here (the pattern of Sentry Relay's `sent_at`).
+
+- **The header.** A client states its current time on every export as
+  `x-client-time`: Unix nanoseconds, decimal, set afresh on each attempt so a retry
+  carries a new value. Over gRPC it is metadata of the same name. The processor reads
+  it from the request's client metadata, which the receiver's `include_metadata`
+  fills.
+- **One offset per request:** the collector's clock, read once when the request
+  reaches the processor, less the stated time. Every span's start, end and event
+  times and every log record's time and observed time move by it; a timestamp that
+  is unset (zero) stays unset. Durations and the order of items in a request are
+  preserved exactly.
+- **The shift is recorded** on each span and record as `clock.offset_ms`, an integer
+  of milliseconds, positive when the device was behind. Tempo and Loki keep no raw
+  values, so this is the only record of a correction. It is the collector's
+  attribute: whatever a client sent under that key is removed, corrected or not.
+- **Bounded, and ignored beyond the bound.** An offset larger than `max_offset`
+  (`MAX_CLIENT_CLOCK_OFFSET`, default `168h`) either way leaves the request's
+  timestamps as sent. So does no header, and a header that is not exactly one
+  positive decimal integer. The bound is a sanity limit rather than the trust
+  boundary: the correction runs before the payload bounds (§5), so a corrected
+  timestamp is confined to the same window an uncorrected one is, and the header
+  gives a client no placement in time it could not already claim. `0s` corrects
+  nothing.
+- **Accuracy.** The estimate is one-way: it includes the request's time in transit
+  and the few milliseconds before the processor runs, so it shifts late by that much,
+  never early. It cannot do the causality clamp a round-trip estimator on the client
+  could. The collector's clock is the reference: a wrong host clock moves every
+  corrected client onto it.
+- **Own telemetry:** `clientclock_requests{signal, outcome}` (on `:8888` as
+  `otelcol_clientclock_requests`), one count per request. `outcome` is a closed set:
+  `corrected`, `no_header`, `invalid_header`, `out_of_bounds`; `signal` is `traces`
+  or `logs`. No value a client sent is ever a label.
+- **Not for metrics.** The metrics chain has no `clientclock`: datapoint times are
+  left as sent.
+
+**Why the processor is ours.** Stock processors can do the shift — `attributes` can
+copy the header from the request's metadata and OTTL has the time arithmetic — but
+they cannot count by outcome, cannot tell a malformed header from a missing one, and
+read the clock once per statement rather than once per request.
+[decisions/0002](decisions/0002-client-clock-processor.md) records the comparison.
+
 ## 5. The pipeline
 
 All stock components, rendered from an embedded template at startup (§6).
 
+- **The client's clock.** `clientclock` is first after `memory_limiter` in the
+  traces and logs chains (§4.3), so everything below — `MAX_PAST_AGE`,
+  `MAX_FUTURE_SKEW` — judges corrected timestamps: a device two days slow that says
+  so is kept, and one that does not is dropped as it always was.
 - **Traces and logs.** `attributes/identity` deletes whatever the client sent under
   each `CLAIM_ATTRIBUTES` target and upserts it from `from_context: auth.<target>`,
   so a claim the token lacks leaves the attribute absent rather than forged;
@@ -254,8 +307,8 @@ All stock components, rendered from an embedded template at startup (§6).
   processor with the literal values, not
   an auth-context copy lifted by `transform`, so no temporary copy ever exists; the
   authenticator's `resource_attributes` stays available to a mounted pipeline);
-  and, first in the chain (as built, so a dropped item costs nothing further),
-  `filter/bounds` drops a resource whose `service.name` is outside
+  and, ahead of identity in the chain (as built, so a dropped item costs nothing
+  further), `filter/bounds` drops a resource whose `service.name` is outside
   `ALLOWED_SERVICE_NAMES` or absent, and spans and records older than `MAX_PAST_AGE`,
   while `transform/bounds` sets timestamps further ahead than `MAX_FUTURE_SKEW` to now. The collector
   stamps no fixed marker of its own: the client-origin attribute is one of the
@@ -363,7 +416,7 @@ without it, naming the variable.
 | `TLS_KEY_FILE` | `/etc/otlp-collector-oidc/tls/key.pem` | Set together with `TLS_CERT_FILE` |
 | `TLS_RELOAD_INTERVAL` | `1m` | The pair is re-read at the first handshake after this interval, so a rotated certificate needs no restart |
 | `MAX_REQUEST_BODY_BYTES` | `4194304` | Cap on the **decompressed** body → 413 |
-| `CORS_ALLOWED_ORIGINS` | *(empty = CORS off)* | For browsers on a different origin; comma-separated. Allows `Authorization`, `Content-Type` and `Content-Encoding` |
+| `CORS_ALLOWED_ORIGINS` | *(empty = CORS off)* | For browsers on a different origin; comma-separated. Allows `Authorization`, `Content-Type`, `Content-Encoding` and `X-Client-Time` |
 
 **Payload bounds (spans and logs)**
 
@@ -372,6 +425,7 @@ without it, naming the variable.
 | `ALLOWED_SERVICE_NAMES` | **required** | Regex; records whose resource `service.name` does not match are dropped and counted. `service.name` becomes a stream label downstream, so a client inventing names is a cardinality cost — a deployer who wants any name says so explicitly with `.*` |
 | `MAX_FUTURE_SKEW` | `5m` | Timestamps further ahead are clamped to now |
 | `MAX_PAST_AGE` | `48h` | Spans and log records older than this are dropped and counted (backend ingestion windows); a record with no timestamp is kept |
+| `MAX_CLIENT_CLOCK_OFFSET` | `168h` | A request whose `x-client-time` header is within this of the collector's clock, either way, has every span and log record timestamp shifted by the difference, before the two bounds above, and recorded as `clock.offset_ms`; further off, the header is ignored and counted. `0s` corrects nothing (§4.3) |
 
 **Metrics (separate pipeline, never carries identity)**
 
@@ -528,7 +582,17 @@ and one for `/opentelemetry.proto.collector` (never stripped); rate limiting on 
   second sink while traces reach the first. Own logs: a rejection's warning arrives
   at the logs sink as an OTLP record identified as `otlp-collector-oidc`, following
   the `LOGS` override; with the sink down the process still starts and stdout still
-  carries the line.
+  carries the line. Client clock (`TestClientClock`, both protocols): a request
+  whose `x-client-time` is 10 minutes behind, or ahead, lands in the collector's
+  receive window with its duration and its event's place intact and
+  `clock.offset_ms` on the span and the record; a device slower than `MAX_PAST_AGE`
+  that states its time is kept, and the same device silent is dropped; no header, a
+  malformed one (not a number, empty, a fraction, negative, zero, too large, sent
+  twice) and one beyond `MAX_CLIENT_CLOCK_OFFSET` (milliseconds among them) each
+  leave every timestamp exactly as sent and are counted under their outcome; a
+  client's own `clock.offset_ms` never arrives; metric datapoints are not moved;
+  with nothing configured a device three days behind is corrected; a CORS
+  preflight may ask for the header.
 - **Image:** metadata and health checks; `docker run` with nothing mounted → 401 over
   the embedded certificate; a mounted pair → `curl --cacert` verifies the chain.
 - **Behind Traefik** (a real Traefik container): an OTLP/HTTP export and an
@@ -628,6 +692,16 @@ suite, so a version bump re-proves them):
   (`TestUpstreamQueueHealthy`); a queue of one batch refuses there, since the batch
   being sent keeps its places while the next fills.
 
-**Open:** nothing, as of iteration 19. The validated-token cache (ADR-0001's
+- `include_metadata` on the receiver's `confighttp` server puts the request's
+  headers in `client.Info.Metadata` for every processor, over OTLP/HTTP and — since
+  grpc-go's handler transport derives the stream context from the request's, and
+  gRPC metadata is HTTP/2 headers — over gRPC through `ServeHTTP` alike, a
+  repeated header arriving as two values on both (`TestClientClock`). Stock
+  processors could shift timestamps from it on the pinned release (`attributes`
+  `from_context: metadata.<header>`; OTTL `Unix(0, Int(…))`, `Now()` and time
+  arithmetic) but not count the outcomes, which is why `clientclock` exists
+  ([decisions/0002](decisions/0002-client-clock-processor.md)).
+
+**Open:** nothing, as of iteration 20. The validated-token cache (ADR-0001's
 performance lever) is post-MVP work, taken up only once measured.
 
