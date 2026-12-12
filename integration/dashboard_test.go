@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -96,13 +97,13 @@ func failureCounters() []string {
 
 // TestArtefactMetrics runs a shape in which every series the artefacts chart
 // exists: traffic accepted and exported, a refused token, a request refused
-// before the pipeline, and an upstream down behind a one-request queue with
-// a short retry, so exports are both dropped at the queue and given up.
+// before the pipeline, and an upstream down behind the smallest queue with a
+// short retry, so exports are both refused at the queue and given up.
 func TestArtefactMetrics(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
 	env := startShippedWith(t, sink, map[string]string{
-		"UPSTREAM_QUEUE_SIZE":        "1",
+		"UPSTREAM_QUEUE_SIZE":        strconv.Itoa(queueMin),
 		"UPSTREAM_RETRY_MAX_ELAPSED": "1s",
 		"LOG_OUTPUT":                 "stdout",
 		"OTEL_RESOURCE_ATTRIBUTES":   "deployment.environment.name=artefacts",
@@ -130,12 +131,14 @@ func TestArtefactMetrics(t *testing.T) {
 		require.True(t, time.Now().Before(deadline), "never created: %v", missing)
 		for _, p := range protocols {
 			for _, sig := range []harness.Signal{harness.SignalTraces, harness.SignalLogs} {
-				msg := harness.Message(harness.Traces("artefacts/down", 1))
+				// A whole batch, sent at once; two fill the queue.
+				msg := harness.Message(harness.Traces("artefacts/down", batchItems))
 				if sig == harness.SignalLogs {
-					msg = harness.Logs("artefacts/down", 1)
+					msg = harness.Logs("artefacts/down", batchItems)
 				}
 				got := env.clients.export(t.Context(), t, p, sig, msg)
-				require.Equal(t, codes.OK, got.code, got.message)
+				// Unavailable once the queue is full (TestUpstreamQueueFull).
+				require.Contains(t, []codes.Code{codes.OK, codes.Unavailable}, got.code, got.message)
 			}
 		}
 	}

@@ -43,7 +43,7 @@ standard Go way: mount the CA and set `SSL_CERT_FILE` or `SSL_CERT_DIR`.
 | `OTEL_EXPORTER_OTLP_CLIENT_KEY` | *(empty)* | Its private key (PEM) |
 | `OTEL_EXPORTER_OTLP_INSECURE` | `false` | `true` for plaintext gRPC whatever the scheme. It does not apply to `http/protobuf`, where the scheme alone decides: a base value is ignored there, a per-signal one refused |
 | `UPSTREAM_TLS_INSECURE_SKIP_VERIFY` | `false` | `true` accepts an upstream certificate that does not verify. No SDK equivalent; applies to every TLS upstream, except that the process's own logs always verify, so with a TLS logs upstream it needs `LOG_OUTPUT=stdout` |
-| `UPSTREAM_QUEUE_SIZE` | `1000` | Export requests held per exporter and pipeline while the upstream is unreachable; beyond it they are dropped and counted. No SDK equivalent |
+| `UPSTREAM_QUEUE_SIZE` | `100000` | Items (spans, log records, datapoints) held per exporter and pipeline, at least two batches (16384): an item keeps its place until the batch it joined has been sent or given up, so through the `BATCH_TIMEOUT` window and any retries. An export that does not fit is refused as retryable (`503` / `Unavailable`) and counted. So is one export carrying more items than this, though it can never fit: the client retries it until its own timeout, so size the queue above the largest export a client sends. No SDK equivalent |
 | `UPSTREAM_RETRY_MAX_ELAPSED` | `60s` | How long a failing export is retried before it is dropped and counted; `0s` retries forever. The backoff (first 5s, at most 30s) is shortened to it. No SDK equivalent |
 
 Every `OTEL_EXPORTER_OTLP_*` variable above also has `OTEL_EXPORTER_OTLP_TRACES_*`, `OTEL_EXPORTER_OTLP_LOGS_*` and `OTEL_EXPORTER_OTLP_METRICS_*` forms, which take precedence for that signal, as the OpenTelemetry SDK specification defines them. One exporter is rendered per distinct signal configuration, so with no per-signal variable set all signals share one. The `UPSTREAM_*` variables apply to every exporter.
@@ -82,7 +82,7 @@ Every `OTEL_EXPORTER_OTLP_*` variable above also has `OTEL_EXPORTER_OTLP_TRACES_
 | --- | --- | --- |
 | `MEMORY_LIMIT_MIB` | `64` | `memory_limiter` hard limit |
 | `MEMORY_SPIKE_LIMIT_MIB` | `16` | `memory_limiter` spike limit; less than `MEMORY_LIMIT_MIB` |
-| `BATCH_TIMEOUT` | `5s` | Longest a record waits in the batcher |
+| `BATCH_TIMEOUT` | `5s` | Longest a record waits in its exporter's batch before it is sent |
 
 ## Health and own metrics
 

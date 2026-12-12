@@ -4,8 +4,8 @@ package render
 // (DESIGN §5). An attributes processor copies each mapped claim from the
 // authenticated context, where the authenticator put it (auth.<attribute>);
 // a resource processor stamps the deployment's static attributes. Identity
-// is materialised before batch, so the batcher needs no metadata_keys and
-// two tokens batched together keep their own.
+// is materialised before the exporter's batcher, so it needs no partition by
+// metadata and two tokens batched together keep their own.
 
 // attributeAction is one action of the attributes processor.
 type attributeAction struct {
@@ -52,7 +52,8 @@ func resourceActions(claims, clientResource KeyValueList) []resourceAction {
 
 // identityProcessors is the processor chain of every client traces and logs
 // pipeline, from one list so the two cannot diverge: the bounds first, so
-// what is dropped costs nothing further, then identity, then batch.
+// what is dropped costs nothing further, then identity. Batching is the
+// exporter's.
 func identityProcessors() []string {
-	return []string{"memory_limiter", "filter/bounds", "transform/bounds", "attributes/identity", "resource/identity", "batch"}
+	return []string{"memory_limiter", "filter/bounds", "transform/bounds", "attributes/identity", "resource/identity"}
 }

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
+	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 	"google.golang.org/grpc/codes"
 
@@ -189,8 +191,9 @@ func TestIdentityCustomClaims(t *testing.T) {
 	}
 }
 
-// TestIdentityBatched sends two users' spans within one batch window: each
-// keeps its own identity, since it is materialised before batch.
+// TestIdentityBatched sends two users' spans within one batch window: the
+// exporter sends them upstream in one request, and each keeps its own
+// identity, since it is materialised before the exporter's batcher.
 func TestIdentityBatched(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
@@ -220,4 +223,19 @@ func TestIdentityBatched(t *testing.T) {
 			assert.Equal(t, name, user.Str(), marker)
 		}
 	}
+	// Every export arrived within BATCH_TIMEOUT of the first, so one batch.
+	received := sink.Received().Traces
+	batches := map[int]bool{}
+	for _, p := range protocols {
+		for _, name := range []string{"alice", "bob"} {
+			marker := "identity/batched/" + name + "/" + p.String()
+			i := slices.IndexFunc(received, func(td ptrace.Traces) bool {
+				_, ok := harness.FindTraces([]ptrace.Traces{td}, marker)
+				return ok
+			})
+			require.NotEqual(t, -1, i, marker)
+			batches[i] = true
+		}
+	}
+	assert.Len(t, batches, 1, "the four exports reached the upstream in %d requests, not one batch", len(batches))
 }

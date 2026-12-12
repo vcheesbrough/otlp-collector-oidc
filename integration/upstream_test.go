@@ -1,7 +1,10 @@
 package integration
 
 import (
+	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -160,41 +163,121 @@ func TestUpstreamSkipVerify(t *testing.T) {
 	deliver(t, env, "skip-verify", sink, sink)
 }
 
-// TestUpstreamQueueFull keeps the upstream down with a one-request queue:
-// every client still gets OK and the process stays healthy, while the
-// exporter refuses what its queue cannot hold and, once
-// UPSTREAM_RETRY_MAX_ELAPSED is spent, drops what it was retrying. Both are
-// counted on :8888, per exporter.
+// batchItems is the exporter's batch (upstream.BatchMinItems), and
+// queueMin the smallest UPSTREAM_QUEUE_SIZE, two of them
+// (upstream.QueueMinItems).
+const (
+	batchItems = 8192
+	queueMin   = 2 * batchItems
+)
+
+// TestUpstreamQueueFull keeps the upstream down with the smallest queue. An
+// export larger than the queue is refused outright; two exports of a whole
+// batch fill it, each sent at once without waiting for BATCH_TIMEOUT; while
+// they are retried, every further export is refused as retryable, 503 /
+// Unavailable, over either protocol, and the process stays healthy. Once
+// UPSTREAM_RETRY_MAX_ELAPSED is spent, the exporter drops the batches. Both
+// are counted on :8888, per exporter.
 func TestUpstreamQueueFull(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
 	sink.SetBehaviour(t, harness.BehaviourDown)
-	// Longer than the first retry's longest backoff (5s ± 50%), so an export
-	// is retried at least once and holds its consumer meanwhile.
+	// Longer than the first retry's longest backoff (5s ± 50%), so the batch
+	// is retried at least once and holds its places meanwhile.
 	env := startShippedWith(t, sink, map[string]string{
-		"UPSTREAM_QUEUE_SIZE":        "1",
+		"UPSTREAM_QUEUE_SIZE":        strconv.Itoa(queueMin),
 		"UPSTREAM_RETRY_MAX_ELAPSED": "10s",
+		"BATCH_TIMEOUT":              "1m",
 	}, nil)
 
-	exporter := map[string]string{"exporter": "otlp_grpc"}
-	// Exports until the queue overflows; each client must still see OK.
-	deadline := time.Now().Add(eventually)
-	for n := 0; scrape(t, env.collector).Sum("otelcol_exporter_enqueue_failed_spans", exporter) == 0; {
-		require.True(t, time.Now().Before(deadline), "the queue never overflowed after %d exports", n)
-		for _, p := range protocols {
-			n++
-			got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("queue-full", 1))
-			require.Equal(t, codes.OK, got.code, "a client is not told the queue is full: %s", got.message)
+	for _, p := range protocols {
+		got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("queue-full/oversized", queueMin+1))
+		assert.Equal(t, codes.Unavailable, got.code, "%s: an export larger than the queue: %s", p, got.message)
+	}
+	for _, p := range protocols {
+		got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("queue-full/batch/"+p.String(), batchItems))
+		require.Equal(t, codes.OK, got.code, "%s: a batch fits the queue: %s", p, got.message)
+	}
+
+	for _, p := range protocols {
+		got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("queue-full", 1))
+		assert.Equal(t, codes.Unavailable, got.code, "%s: the queue is full while its batch is retried", p)
+		assert.Contains(t, got.message, "sending queue is full", "%s: the refusal names the queue", p)
+		if p == protocolHTTP {
+			assert.Equal(t, http.StatusServiceUnavailable, got.httpStatus, "a full queue is retryable over HTTP")
 		}
 	}
 	assert.True(t, env.collector.Healthy(t.Context()), "health must not follow the upstream")
 
+	exporter := map[string]string{"exporter": "otlp_grpc"}
 	samples := scrape(t, env.collector)
+	assert.Positive(t, samples.Sum("otelcol_exporter_enqueue_failed_spans", exporter), "a refusal at the queue is counted")
 	// One queue per pipeline the exporter serves; traces' is the one filled.
-	assert.InDelta(t, 1.0, samples.Sum("otelcol_exporter_queue_capacity", map[string]string{"exporter": "otlp_grpc", "data_type": "traces"}), 0, "UPSTREAM_QUEUE_SIZE")
+	assert.InDelta(t, float64(queueMin), samples.Sum("otelcol_exporter_queue_capacity", map[string]string{"exporter": "otlp_grpc", "data_type": "traces"}), 0, "UPSTREAM_QUEUE_SIZE")
 	_, ok := samples.Find("otelcol_exporter_queue_size")
 	assert.True(t, ok, "the queue size is exposed")
 	require.Eventually(t, func() bool {
 		return scrape(t, env.collector).Sum("otelcol_exporter_send_failed_spans", exporter) > 0
 	}, 30*time.Second, 100*time.Millisecond, "a retried export was never given up")
+}
+
+// TestUpstreamQueueHealthy proves the queue does not fill with a healthy
+// upstream while a batch is open: with the smallest queue and a BATCH_TIMEOUT
+// longer than the test, more single-span exports than the queue's size, over
+// both protocols at once, are all accepted, and the full batches reach the
+// upstream without waiting for the timeout. Every item keeps its place until
+// its batch has been sent, so a queue of one batch would refuse here: the
+// batch being sent holds it all while the next one fills.
+func TestUpstreamQueueHealthy(t *testing.T) {
+	t.Parallel()
+	sink := harness.NewSink(t)
+	env := startShippedWith(t, sink, map[string]string{
+		"UPSTREAM_QUEUE_SIZE": strconv.Itoa(queueMin),
+		"BATCH_TIMEOUT":       "10m",
+	}, nil)
+
+	const exports, workers = queueMin + 64, 32
+	type answer struct {
+		p    protocol
+		resp harness.Response
+		err  error
+	}
+	answers := make([]answer, exports)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			// One message per worker: pdata is not shared across goroutines.
+			msg := harness.Traces("queue-healthy", 1)
+			for i := w; i < exports; i += workers {
+				p := protocols[i%len(protocols)]
+				a := answer{p: p}
+				switch p {
+				case protocolHTTP:
+					a.resp, a.err = env.clients.http.Export(t.Context(), harness.SignalTraces, msg, harness.EncodingProtobuf, harness.CompressionNone)
+				case protocolGRPC:
+					a.err = env.clients.grpc.Export(t.Context(), msg, harness.CompressionNone)
+				}
+				answers[i] = a
+			}
+		})
+	}
+	wg.Wait()
+	for i, a := range answers {
+		var got outcome
+		switch a.p {
+		case protocolHTTP:
+			require.NoError(t, a.err, "export %d", i)
+			got = httpOutcome(t, a.resp)
+		case protocolGRPC:
+			got = grpcOutcome(a.err)
+		}
+		require.Equal(t, codes.OK, got.code, "export %d over %s with a healthy upstream: %s", i, a.p, got.message)
+	}
+	require.Eventually(t, func() bool {
+		n := 0
+		for _, td := range sink.Received().Traces {
+			n += td.SpanCount()
+		}
+		return n >= queueMin
+	}, eventually, 50*time.Millisecond, "the full batches were not sent before BATCH_TIMEOUT")
 }

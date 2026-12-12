@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
+
+	"github.com/vcheesbrough/otlp-collector-oidc/internal/upstream"
 )
 
 // templateText is the shipped pipeline, with a placeholder for every
@@ -48,6 +50,7 @@ func parseTemplate() (*template.Template, error) {
 			"metricStrip":        metricStrip,
 			"metricProcessors":   metricProcessors,
 			"join":               func(items []string) string { return strings.Join(items, ", ") },
+			"batchMinItems":      func() int64 { return upstream.BatchMinItems },
 		}).
 		Parse(templateText)
 	if err != nil {

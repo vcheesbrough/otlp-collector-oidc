@@ -15,7 +15,7 @@ grep -E '^[[:space:]]*- gomod:' builder.yaml | while read -r _ _ module version;
 done || status=1
 
 # ocb and mdatagen are go.mod tools; they must be the builder's release too.
-line=$(grep -E 'processor/batchprocessor v' builder.yaml | awk '{print $NF}')
+line=$(grep -E 'processor/memorylimiterprocessor v' builder.yaml | awk '{print $NF}')
 for tool in go.opentelemetry.io/collector/cmd/builder go.opentelemetry.io/collector/cmd/mdatagen; do
 	actual=$(go list -m -f '{{.Version}}' "$tool")
 	if [ "$actual" != "$line" ]; then

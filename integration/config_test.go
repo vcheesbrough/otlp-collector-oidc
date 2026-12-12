@@ -149,8 +149,10 @@ func corsOff(env shipped) func(*testing.T) {
 }
 
 // defaultLogs is the shipped shape's logging: JSON lines on stdout, the
-// startup line naming the rendered source and the resolved values, and no
-// rendered YAML at info.
+// startup line naming the rendered source and the resolved values, no
+// rendered YAML at info, and no warning that the batch processor is
+// deprecated, which reached the logs upstream on every start until batching
+// moved to the exporters.
 func defaultLogs(env shipped) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
@@ -164,6 +166,8 @@ func defaultLogs(env shipped) func(*testing.T) {
 			if entry["msg"] == "Rendered the configuration from the environment" {
 				startup = entry
 			}
+			msg, _ := entry["msg"].(string)
+			assert.NotContains(t, msg, "batch processor is deprecated", "the shipped pipeline uses the batch processor: %s", line)
 		}
 		require.NotNil(t, startup, "no startup line:\n%s", out)
 		assert.Equal(t, "rendered", startup["source"])
