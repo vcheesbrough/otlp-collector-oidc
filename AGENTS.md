@@ -198,7 +198,7 @@ rendered from the environment by `run`). One Go module.
 
 Pre-MVP (`0.x`). Iteration 12 (`0.12.0`) did the MVP sign-off work — the
 observability sign-off, the standards pass, the image's licences and notices;
-DESIGN §10 has nothing open — but the maintainer chose not to cut `1.0.0` then: it
+DESIGN §10 had nothing open then — but the maintainer chose not to cut `1.0.0` then: it
 remains a later, deliberate step (push `v1.0.0` on a released commit, see
 "Versioning"). Iteration 13 (`0.13.0`) completes the image's OCI labels (`created` from the
 commit time, `base.name`) and annotates the release's multi-arch index with them,

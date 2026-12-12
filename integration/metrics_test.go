@@ -352,7 +352,7 @@ func TestMetricsStreamCap(t *testing.T) {
 	}, eventually, 50*time.Millisecond, "the dropped stream was not counted")
 
 	// Once the streams are stale, a new stream fits. deltatocumulative
-	// sweeps stale streams once a minute (v0.161.0), so this takes up to
+	// sweeps stale streams once a minute (v0.167.0), so this takes up to
 	// DELTA_MAX_STALE plus a minute; keep offering the stream until then. A
 	// loop rather than require.Eventually: each pass asserts its export's
 	// answer, which a condition function must not do off the test goroutine;

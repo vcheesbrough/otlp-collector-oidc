@@ -16,7 +16,7 @@ type attributeAction struct {
 
 // identityActions is, for each mapped claim, a delete of whatever the client
 // sent under its attribute and an upsert from the context. The processor
-// skips an upsert whose context key is absent (collector v0.161.0), so a
+// skips an upsert whose context key is absent (collector v0.167.0), so a
 // claim the token lacks leaves the attribute absent, not forged.
 func identityActions(claims KeyValueList) []attributeAction {
 	out := make([]attributeAction, 0, 2*len(claims))

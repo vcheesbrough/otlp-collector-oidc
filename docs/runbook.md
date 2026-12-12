@@ -27,7 +27,11 @@ refused, and clients back off and retry.
 
 **Check first:** the collector's own logs for `OIDC discovery failed`, which names
 the error. From the container, is `OIDC_ISSUER_URL/.well-known/openid-configuration`
-reachable, and does its `issuer` equal `OIDC_ISSUER_URL` exactly? The collector
+reachable, and does its `issuer` equal `OIDC_ISSUER_URL` exactly? If the error is
+`JWKS has no public signing key`, the provider answers but publishes no key the
+collector can use, most often because its only signing key is an RSA key over 4096
+bits ([token profile](token-profile.md)): give the provider a key of 4096 bits or
+fewer, or an EC key. The collector
 retries every `OIDC_DISCOVERY_RETRY` and recovers by itself once the provider
 answers; restarting does not help.
 
@@ -46,7 +50,9 @@ explain, sustained. The `reason` label says which rule:
 - `invalid_token` — signature, issuer, audience or expiry. After a provider key
   rotation the collector refreshes on an unknown `kid` by itself; a sustained rate
   usually means an `OIDC_AUDIENCE` or issuer mismatch after a provider edit, or
-  clients with badly skewed clocks (`CLOCK_SKEW`).
+  clients with badly skewed clocks (`CLOCK_SKEW`). A sustained `unknown kid` with
+  the key present in the provider's JWKS means the collector ignores that key: an
+  RSA key over 4096 bits, or a type it does not know.
 
 **Check first:** the rate-limited `Refused a request` warnings in the collector's
 logs, which carry `reason` and the failing rule, never the token. Mint a token as a
