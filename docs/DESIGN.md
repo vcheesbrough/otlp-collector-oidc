@@ -291,12 +291,18 @@ All stock components, rendered from an embedded template at startup (§6).
   deprecated from collector v0.167.0): a batch is sent at 8192 items or after
   `BATCH_TIMEOUT`, whichever comes first, as the processor's was. Identity is
   materialised from context **before** the exporter, so batches need no partition by
-  metadata and two tokens batched together keep their own. The queue holds client
-  requests before they are batched (`UPSTREAM_QUEUE_SIZE` counts those, not batches),
-  and a request is answered when it enters the queue: OK, or, with the queue full,
-  `503` / `Unavailable`, which the client's SDK retries. Behind the processor a full
-  queue was invisible to the client, who was told OK and lost the data; what the
-  upstream answers later is still not the client's to see (§4.1).
+  metadata and two tokens batched together keep their own. The queue is sized in
+  items, as the batch is: an item keeps its place until the batch it joined has been
+  sent or given up, through the `BATCH_TIMEOUT` window and every retry. A queue sized
+  in requests would therefore fill with a healthy upstream, from small requests
+  waiting in the open batch; in items the open batch holds less than one batch, and
+  `UPSTREAM_QUEUE_SIZE` (default 100000) may not be under two batches (16384), one
+  being sent and the next filling. A request is answered when it enters the queue:
+  OK, or `503` / `Unavailable`, which the client's SDK retries, when it does not fit
+  — the upstream slower than the traffic, or down — or is larger than the whole
+  queue. Behind the processor a full queue was invisible to the client, who was told
+  OK and lost the data; what the upstream answers later is still not the client's to
+  see (§4.1).
 - `health_check` on `:13133`; own metrics on `:8888`.
 
 ## 6. Configuration
@@ -391,7 +397,7 @@ without it, naming the variable.
 | `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE` / `_CLIENT_KEY` | *(empty)* | mTLS to upstream; set together |
 | `OTEL_EXPORTER_OTLP_INSECURE` | `false` | Plaintext gRPC regardless of scheme (a deviation: the SDK applies it only to a scheme-less endpoint, which is not accepted here). It does not apply to `http/protobuf`, where the scheme alone decides: an inherited base value is ignored there; the signal's own `true` with an `https://` URL, or a base `true` with no gRPC signal, is refused |
 | `UPSTREAM_TLS_INSECURE_SKIP_VERIFY` | `false` | *(no SDK equivalent)* accept an unverifiable upstream certificate |
-| `UPSTREAM_QUEUE_SIZE` | `1000` | *(no SDK equivalent)* client export requests held per exporter and pipeline, before batching, while upstream is slow or unreachable; beyond it, refuse as retryable and count |
+| `UPSTREAM_QUEUE_SIZE` | `100000` | *(no SDK equivalent)* items held per exporter and pipeline, each until its batch is sent or given up; at least 16384 (two batches); an export that does not fit is refused as retryable and counted |
 | `UPSTREAM_RETRY_MAX_ELAPSED` | `60s` | *(no SDK equivalent)* how long an export is retried before it is dropped and counted; `0s` = no limit. The retry backoff is capped at 30s, or at this when shorter |
 
 **Per-signal overrides, exactly as the SDK spec defines them.** Each
@@ -602,7 +608,11 @@ suite, so a version bump re-proves them):
   (`TestIdentityBatched`). The client's answers through the queue, over both
   protocols: OK while the upstream is down and while it refuses permanently
   (`TestShipped`), `503` / `Unavailable` naming the full queue once
-  `UPSTREAM_QUEUE_SIZE` client requests are held (`TestUpstreamQueueFull`).
+  `UPSTREAM_QUEUE_SIZE` items wait on the dead upstream, and for one export larger
+  than the queue (`TestUpstreamQueueFull`). With a healthy upstream the smallest queue
+  accepts more single-span exports than its size inside one `BATCH_TIMEOUT` window
+  (`TestUpstreamQueueHealthy`); a queue of one batch refuses there, since the batch
+  being sent keeps its places while the next fills.
 
 **Open:** the `deltatocumulative` processor's type is a deprecated alias of
 `delta_to_cumulative` from collector v0.167.0 and logs one warning at startup;

@@ -120,9 +120,11 @@ processors:
 
 exporters:
 {{- /*
-Each exporter queues client requests unbatched, and a full queue refuses the
-export, which the client sees as retryable. Its batch is the old batch
-processor's: up to 8192 items or BATCH_TIMEOUT, whichever comes first.
+Each exporter queues in items, as its batch counts them: an item keeps its
+place until its batch is sent, so a request-sized queue would fill with a
+healthy upstream from requests waiting in the open batch. A full queue
+refuses the export, which the client sees as retryable. The batch is the old
+batch processor's: 8192 items or BATCH_TIMEOUT, whichever comes first.
 */ -}}
 {{- $batchTimeout := .Resources.BatchTimeout }}
 {{- range .Upstream.Exporters }}
@@ -154,10 +156,10 @@ processor's: up to 8192 items or BATCH_TIMEOUT, whichever comes first.
     timeout: {{ q .Config.Timeout }}
     compression: {{ q .Config.Compression }}
     sending_queue:
+      sizer: items
       queue_size: {{ .Config.QueueSize }}
       batch:
-        sizer: items
-        min_size: 8192
+        min_size: {{ batchMinItems }}
         flush_timeout: {{ q $batchTimeout }}
     retry_on_failure:
       enabled: true

@@ -134,8 +134,8 @@ func (r *resolver) signal(sig Signal) (ExporterConfig, bool) {
 		r.invalid(compression, err)
 	}
 	queue := vals[nameQueueSize]
-	if cfg.QueueSize, err = strconv.ParseInt(queue.raw, 10, 64); err != nil || cfg.QueueSize < 1 {
-		r.invalid(queue, errors.New("must be a whole number, at least 1"))
+	if cfg.QueueSize, err = strconv.ParseInt(queue.raw, 10, 64); err != nil || cfg.QueueSize < QueueMinItems {
+		r.invalid(queue, fmt.Errorf("must be a whole number, at least %d (two batches)", QueueMinItems))
 	}
 	retry := vals[nameRetryMaxElapsed]
 	if cfg.RetryMaxElapsed, err = time.ParseDuration(retry.raw); err != nil || cfg.RetryMaxElapsed < 0 {

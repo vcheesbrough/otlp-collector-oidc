@@ -114,9 +114,9 @@ exporters:
     timeout: "2.5s"
     compression: "none"
     sending_queue:
-      queue_size: 50
+      sizer: items
+      queue_size: 20000
       batch:
-        sizer: items
         min_size: 8192
         flush_timeout: "5s"
     retry_on_failure:
@@ -134,9 +134,9 @@ exporters:
     timeout: "2.5s"
     compression: "none"
     sending_queue:
-      queue_size: 50
+      sizer: items
+      queue_size: 20000
       batch:
-        sizer: items
         min_size: 8192
         flush_timeout: "5s"
     retry_on_failure:
@@ -156,9 +156,9 @@ exporters:
     timeout: "2.5s"
     compression: "none"
     sending_queue:
-      queue_size: 50
+      sizer: items
+      queue_size: 20000
       batch:
-        sizer: items
         min_size: 8192
         flush_timeout: "5s"
     retry_on_failure:

@@ -111,9 +111,9 @@ exporters:
     timeout: "10s"
     compression: "gzip"
     sending_queue:
-      queue_size: 1000
+      sizer: items
+      queue_size: 100000
       batch:
-        sizer: items
         min_size: 8192
         flush_timeout: "200ms"
     retry_on_failure:

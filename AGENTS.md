@@ -211,7 +211,8 @@ Iteration 15 (`0.15.0`) links tags and images: `scripts/github-release.sh` publi
 GitHub release for every exact version whose notes link its GHCR package version and
 digest, and the image's `url` label points at that release. Iteration 16 (`0.16.0`)
 moves batching from the deprecated `batch` processor to each exporter's
-`sending_queue::batch`; a full queue now answers the client `503` / `Unavailable`.
+`sending_queue::batch`; the queue is sized in items (`UPSTREAM_QUEUE_SIZE`, default
+100000, at least 16384), and a full queue now answers the client `503` / `Unavailable`.
 
 History: iteration 1 (`0.1.0`) delivers the module, the single-port receiver, the shipped
 pipeline for traces and logs, the image, CI with its test report and badges, and the
