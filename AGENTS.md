@@ -22,7 +22,7 @@ Cross-repo rules change in `agent-shared`, not here.
 | **Trunk** | `main` |
 | **Kanban board** | `https://bored.desync.link/boards/otlp-collector-oidc` |
 | **CI** | **GitHub Actions**, not Woodpecker — baseline §4's GitHub-native path applies, but Actions reports **check runs**, not commit statuses: watch `gh pr checks <PR> --watch`, or read `gh api repos/vcheesbrough/otlp-collector-oidc/commits/$SHA/check-runs --jq '.check_runs[] \| [.name, .status, .conclusion]'`. Workflows: `ci.yml` (Lint, Test, Image, Badges on `main`), `release.yml`. The one Woodpecker workflow, `.woodpecker/code-vitals.yml`, only records `main` commits in code-vitals: it posts a Woodpecker commit status, but is not CI and gates nothing (ignore it when watching CI) |
-| **Image** | `ghcr.io/vcheesbrough/otlp-collector-oidc` (multi-arch, published by `release.yml` only after CI passes on the same commit: `main` → `:edge`, an iteration merge also → `:0.N.0` with its tag created automatically, a pushed `v*` tag → that version) |
+| **Image** | `ghcr.io/vcheesbrough/otlp-collector-oidc` (multi-arch, published by `release.yml` only after CI passes on the same commit: `main` → `:edge`, an iteration merge also → `:0.N.0` with its tag created automatically, a pushed `v*` tag → that version; every exact version also gets a GitHub release linking its GHCR package version and digest, and the image's `org.opencontainers.image.url` label links back to that release) |
 | **Language** | Go — a custom OpenTelemetry Collector distribution built with `ocb` |
 
 Shared skills apply here once the machine is wired up (`start-iteration`,
@@ -31,7 +31,7 @@ Shared skills apply here once the machine is wired up (`start-iteration`,
 - `OWNER=vcheesbrough`, `REPO=otlp-collector-oidc`
 - CI reproduce commands: `make lint`, `make vet`, `make vuln`, `make test`,
   `make integration` (`go test ./integration`), `make generate-check`,
-  `make versions-check`, `make docs-check`, `make alerts-check`,
+  `make versions-check`, `make docs-check`, `make alerts-check`, `make release-plan-test`,
   `scripts/oci-labels-check.sh` (and `scripts/oci-labels-check_test.sh`), `make build`, and
   `make image && scripts/image-smoke.sh ghcr.io/vcheesbrough/otlp-collector-oidc:dev "$(scripts/version.sh)" "$(git rev-parse HEAD)" "$(git log -1 --format=%cI HEAD)"`
 - Extra review criteria beyond the baseline five (correctness, security/OWASP, tests,
@@ -207,6 +207,9 @@ which `scripts/oci-labels-check.sh` keeps equal to the Dockerfile's. Iteration 1
 (`transformprocessor` is v1.6.0 on it), `otel` v1.48.0 and go-jose v4.1.8, which
 ignores RSA keys over 4096 bits in a JWKS (`docs/token-profile.md`). That line
 deprecates the `batch` processor, which warns at startup until card #705 replaces it.
+Iteration 15 (`0.15.0`) links tags and images: `scripts/github-release.sh` publishes a
+GitHub release for every exact version whose notes link its GHCR package version and
+digest, and the image's `url` label points at that release.
 
 History: iteration 1 (`0.1.0`) delivers the module, the single-port receiver, the shipped
 pipeline for traces and logs, the image, CI with its test report and badges, and the

@@ -6,6 +6,8 @@ name: Release
 #     merged commit and publishes :edge and :M.N.0;
 #   - any other merge to main publishes :edge;
 #   - a pushed v* tag publishes that exact version.
+# Every exact version also gets a GitHub release whose notes link the image
+# (scripts/github-release.sh); the image's url label links the release back.
 # :latest only from 1.0.0 on. The tag is pushed with GITHUB_TOKEN, which
 # starts no further workflow: this run is already the release of the commit
 # CI passed.
@@ -52,6 +54,7 @@ jobs:
         id: plan
         env:
           IMAGE: ghcr.io/${{ github.repository }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
           REF: ${{ github.event.workflow_run.head_branch }}
           PR_BRANCH: ${{ steps.pr.outputs.branch }}
         run: |
@@ -86,6 +89,7 @@ jobs:
             VERSION=${{ steps.plan.outputs.version }}
             REVISION=${{ github.event.workflow_run.head_sha }}
             CREATED=${{ steps.created.outputs.created }}
+            URL=${{ steps.plan.outputs.url }}
           # The multi-arch index carries the labels too: GHCR shows the
           # index's, not each image's. Kept equal to the Dockerfile's by
           # scripts/oci-labels-check.sh.
@@ -93,12 +97,20 @@ jobs:
             index:org.opencontainers.image.title=otlp-collector-oidc
             index:org.opencontainers.image.description=OpenTelemetry Collector distribution that authenticates OTLP clients with OIDC
             index:org.opencontainers.image.source=https://github.com/vcheesbrough/otlp-collector-oidc
-            index:org.opencontainers.image.url=https://github.com/vcheesbrough/otlp-collector-oidc
             index:org.opencontainers.image.documentation=https://github.com/vcheesbrough/otlp-collector-oidc/blob/main/README.md
             index:org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
             index:org.opencontainers.image.base.name=docker.io/library/alpine:3.24
             index:org.opencontainers.image.version=${{ steps.plan.outputs.version }}
             index:org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
             index:org.opencontainers.image.created=${{ steps.created.outputs.created }}
+            index:org.opencontainers.image.url=${{ steps.plan.outputs.url }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: GitHub release
+        if: ${{ steps.plan.outputs.release != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: scripts/github-release.sh
