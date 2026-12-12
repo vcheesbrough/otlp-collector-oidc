@@ -102,13 +102,16 @@ func failureCounters() []string {
 func TestArtefactMetrics(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
-	env := startShippedWith(t, sink, map[string]string{
+	env := startShippedWith(t, sink, roomyMemory(map[string]string{
 		"UPSTREAM_QUEUE_SIZE":        strconv.Itoa(queueMin),
-		"UPSTREAM_RETRY_MAX_ELAPSED": "1s",
+		// Long enough that two whole batches still hold the queue when the
+		// next export arrives on a loaded runner, short enough to be given up
+		// well inside the loop's deadline.
+		"UPSTREAM_RETRY_MAX_ELAPSED": "5s",
 		"LOG_OUTPUT":                 "stdout",
 		"OTEL_RESOURCE_ATTRIBUTES":   "deployment.environment.name=artefacts",
 		"ALLOWED_METRIC_NAMES":       `app\.requests`,
-	}, nil)
+	}), nil)
 	deliver(t, env, "artefacts", sink, sink)
 	got := env.clients.present(t, protocolHTTP, bearer("not-a-jwt"), "artefacts/refused")
 	require.Equal(t, codes.Unauthenticated, got.code, got.message)

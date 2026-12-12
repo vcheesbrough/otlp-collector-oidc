@@ -197,7 +197,9 @@ func TestIdentityCustomClaims(t *testing.T) {
 func TestIdentityBatched(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
-	env := startShippedWith(t, sink, map[string]string{"BATCH_TIMEOUT": "2s"}, nil)
+	// Wide enough for the four exports on a loaded runner; the batch is sent
+	// this long after the first, well inside eventually.
+	env := startShippedWith(t, sink, map[string]string{"BATCH_TIMEOUT": "5s"}, nil)
 	bob := newClients(t, env.collector.ListenAddr, env.pool, env.issuer.Sign(t, jose.RS256, with(env.issuer.Claims(), harness.Claims{"sub": "user-2", "preferred_username": "bob"})))
 
 	for _, p := range protocols {

@@ -163,6 +163,17 @@ func TestUpstreamSkipVerify(t *testing.T) {
 	deliver(t, env, "skip-verify", sink, sink)
 }
 
+// roomyMemory sets a memory_limiter far above what a queue test uses, for
+// tests that push whole batches or bursts of exports through the queue: at
+// the 64 MiB default a parallel CI runner can cross the limit mid-burst, and
+// the limiter's own "high memory usage" refusal (also Unavailable) would
+// stand in for, or hide, the queue behaviour under test.
+func roomyMemory(env map[string]string) map[string]string {
+	env["MEMORY_LIMIT_MIB"] = "1024"
+	env["MEMORY_SPIKE_LIMIT_MIB"] = "256"
+	return env
+}
+
 // batchItems is the exporter's batch (upstream.BatchMinItems), and
 // queueMin the smallest UPSTREAM_QUEUE_SIZE, two of them
 // (upstream.QueueMinItems).
@@ -184,11 +195,11 @@ func TestUpstreamQueueFull(t *testing.T) {
 	sink.SetBehaviour(t, harness.BehaviourDown)
 	// Longer than the first retry's longest backoff (5s ± 50%), so the batch
 	// is retried at least once and holds its places meanwhile.
-	env := startShippedWith(t, sink, map[string]string{
+	env := startShippedWith(t, sink, roomyMemory(map[string]string{
 		"UPSTREAM_QUEUE_SIZE":        strconv.Itoa(queueMin),
 		"UPSTREAM_RETRY_MAX_ELAPSED": "10s",
 		"BATCH_TIMEOUT":              "1m",
-	}, nil)
+	}), nil)
 
 	for _, p := range protocols {
 		got := env.clients.export(t.Context(), t, p, harness.SignalTraces, harness.Traces("queue-full/oversized", queueMin+1))
@@ -231,10 +242,10 @@ func TestUpstreamQueueFull(t *testing.T) {
 func TestUpstreamQueueHealthy(t *testing.T) {
 	t.Parallel()
 	sink := harness.NewSink(t)
-	env := startShippedWith(t, sink, map[string]string{
+	env := startShippedWith(t, sink, roomyMemory(map[string]string{
 		"UPSTREAM_QUEUE_SIZE": strconv.Itoa(queueMin),
 		"BATCH_TIMEOUT":       "10m",
-	}, nil)
+	}), nil)
 
 	const exports, workers = queueMin + 64, 32
 	type answer struct {
