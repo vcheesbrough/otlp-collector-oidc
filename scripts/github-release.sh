@@ -82,9 +82,15 @@ EOF
 echo '```' >>"$notes"
 
 set -- --repo "$REPO" --verify-tag --title "$tag" --notes-file "$notes" --generate-notes
-# The changes since the release before this one, not since the first commit.
-previous=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sed 's/^v//' | sort -V |
-	awk -v v="$VERSION" '$0 == v { print prev; exit } { prev = $0 }')
+# The changes since the release before this one, not since the first commit:
+# the highest version below it by semver precedence that is not a
+# pre-release, so a release's notes cover its pre-releases too. VERSION is
+# listed as well, in case its tag has not been fetched.
+previous=$({
+	git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sed 's/^v//'
+	echo "$VERSION"
+} | "$(dirname "$0")/semver-sort.sh" |
+	awk -v v="$VERSION" '$0 == v { print prev; exit } !/-/ { prev = $0 }')
 [ -z "$previous" ] || set -- "$@" --notes-start-tag "v$previous"
 # Pre-1.0 and pre-release versions are GitHub pre-releases, as they get no
 # :latest image.

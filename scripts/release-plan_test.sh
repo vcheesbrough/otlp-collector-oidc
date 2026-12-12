@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tests scripts/release-plan.sh against throwaway git repositories.
+# Tests scripts/release-plan.sh, and the scripts/version.sh lookups it
+# makes, against throwaway git repositories.
 set -eu
 
 plan=$(cd "$(dirname "$0")" && pwd)/release-plan.sh
@@ -12,7 +13,7 @@ repo() {
 	dir="$work/$1"
 	shift
 	mkdir -p "$dir/scripts"
-	cp "$(dirname "$plan")/version.sh" "$(dirname "$plan")/release-plan.sh" "$dir/scripts/"
+	cp "$(dirname "$plan")/version.sh" "$(dirname "$plan")/semver-sort.sh" "$(dirname "$plan")/release-plan.sh" "$dir/scripts/"
 	git -C "$dir" init -q
 	git -C "$dir" -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
 	for t in "$@"; do git -C "$dir" -c user.name=t -c user.email=t@t tag -a "$t" -m "$t"; done
@@ -34,6 +35,20 @@ check() {
 		echo
 		echo "  got:  $got" | tr '\n' ' '
 		echo
+		failures=$((failures + 1))
+	fi
+}
+
+# checkv NAME DIR ARG WANT: scripts/version.sh ARG in DIR prints WANT.
+checkv() {
+	name=$1 dir=$2 arg=$3 want=$4
+	got=$(cd "$dir" && scripts/version.sh $arg 2>&1 | sed 's/-dev+[0-9a-f]*/-dev+SHA/') || got=FAIL
+	if [ "$got" = "$want" ]; then
+		echo "ok   $name"
+	else
+		echo "FAIL $name"
+		echo "  want: $want"
+		echo "  got:  $got"
 		failures=$((failures + 1))
 	fi
 }
@@ -81,5 +96,18 @@ git -C "$r" -c user.name=t -c user.email=t@t tag -a v1.0.1 -m v1.0.1
 check "a stable pushed tag also publishes latest" "$r" v1.0.1 "" \
 	"version=1.0.1${nl}tag=${nl}tags=img:1.0.1,img:latest${nl}release=v1.0.1${nl}url=src/releases/tag/v1.0.1"
 check "an unknown ref fails" "$r" feature "" FAIL
+
+# A pre-release sorts below its release (semver), which sort -V reverses.
+r=$(repo prerelease v0.14.0 v0.15.0 v0.15.0-rc.1)
+checkv "the last release is above its pre-release" "$r" --last 0.15.0
+checkv "the next iteration after a release and its pre-release" "$r" "" 0.16.0-dev+SHA
+r=$(repo next-prerelease v0.15.0 v1.0.0-rc.2 v1.0.0-rc.10)
+checkv "a pre-release of the next release is the last release" "$r" --last 1.0.0-rc.10
+r=$(repo prerelease-tagpush v0.14.0)
+git -C "$r" -c user.name=t -c user.email=t@t tag -a v0.15.0 -m v0.15.0
+git -C "$r" -c user.name=t -c user.email=t@t tag -a v0.15.0-rc.1 -m v0.15.0-rc.1
+checkv "a commit tagged with a release and its pre-release is the release" "$r" "" 0.15.0
+check "a release tag pushed beside its pre-release publishes the release" "$r" v0.15.0 "" \
+	"version=0.15.0${nl}tag=${nl}tags=img:0.15.0${nl}release=v0.15.0${nl}url=src/releases/tag/v0.15.0"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed" >&2; exit 1; }
